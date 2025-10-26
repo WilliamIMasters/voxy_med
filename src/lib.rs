@@ -10,8 +10,14 @@ use winit::{
     platform::windows::Color,
     window::Window,
 };
+use std::time::{ Instant, Duration };
+
+use crate::{ fps::FpsCounter, voxel::{ Chunk, MyChunk, MyVoxel } };
 
 mod texture;
+mod voxel;
+
+mod fps;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -36,7 +42,8 @@ impl Vertex {
 }
 
 // color: [0.5, 0.0, 0.5],
-const VERTICES: &[Vertex] = &[
+
+const TEST_VERTICES: &[Vertex] = &[
     // Changed
     Vertex {
         position: [-0.0868241, 0.49240386, 0.0],
@@ -65,14 +72,14 @@ const VERTICES: &[Vertex] = &[
     }, // E
 ];
 
-const INDICES: &[u16] = &[0, 1, 4, 1, 2, 4, 2, 3, 4];
+const TEST_INDICES: &[u16] = &[0, 1, 4, 1, 2, 4, 2, 3, 4];
 
-const NUM_INSTANCES_PER_ROW: u32 = 10;
-const INSTANCE_DISPLACEMENT: cgmath::Vector3<f32> = cgmath::Vector3::new(
-    (NUM_INSTANCES_PER_ROW as f32) * 0.5,
-    0.0,
-    (NUM_INSTANCES_PER_ROW as f32) * 0.5
-);
+// const NUM_INSTANCES_PER_ROW: u32 = 10;
+// const INSTANCE_DISPLACEMENT: cgmath::Vector3<f32> = cgmath::Vector3::new(
+//     (NUM_INSTANCES_PER_ROW as f32) * 0.5,
+//     0.0,
+//     (NUM_INSTANCES_PER_ROW as f32) * 0.5
+// );
 
 #[rustfmt::skip]
 pub const OPENGL_TO_WGPU_MATRIX: cgmath::Matrix4<f32> = cgmath::Matrix4::from_cols(
@@ -245,11 +252,13 @@ pub struct State {
 
     camera_controller: CameraController,
 
-    instances: Vec<Instance>,
-    instance_buffer: wgpu::Buffer,
+    //instances: Vec<Instance>,
+    //instance_buffer: wgpu::Buffer,
 
     debugging: bool,
     background_colour: wgpu::Color,
+
+    chunk: MyChunk,
 }
 
 impl State {
@@ -317,9 +326,7 @@ impl State {
         });
 
         let diffuse_bytes = include_bytes!("../assets/happy-tree.png");
-        let diffuse_texture = texture::Texture
-            ::from_bytes(&device, &queue, diffuse_bytes, "happy-tree.png")
-            .unwrap(); // CHANGED!
+        let diffuse_texture = texture::Texture::from_bytes(&device, &queue, diffuse_bytes, "happy-tree.png").unwrap(); // CHANGED!
 
         let texture_bind_group_layout = device.create_bind_group_layout(
             &(wgpu::BindGroupLayoutDescriptor {
@@ -364,10 +371,94 @@ impl State {
             })
         );
 
+        //let mut chunk = MyChunk::default();
+        let mut chunk = MyChunk::generate_pyramid();
+        /*for i in 0..MyChunk::size() {
+            let (x, y, z) = MyChunk::delinearize(i);
+
+            //let voxel = if x == 1 && y == 1 && z == 1 { MyVoxel::Opaque(1) } else { MyVoxel::Empty };
+
+            let voxel = if ((x * x + y * y + z * z) as f32).sqrt() < 8.0 {
+                if y > 4 {
+                    MyVoxel::Opaque(1)
+                } else if x > 4 {
+                    MyVoxel::Transparent(1)
+                } else {
+                    MyVoxel::Opaque(2)
+                }
+            } else {
+                MyVoxel::Empty
+            };
+
+            chunk.voxels[i] = voxel;
+        }*/
+
+        let result = voxel::simple_mesh(&chunk);
+        //let result = voxel::test_mesh(&chunk);
+        /*let mut positions = Vec::new();
+        let mut indices = Vec::new();
+        let mut normals = Vec::new();
+        let mut uvs = Vec::new();*/
+
+        let mut verticies = Vec::new();
+        let mut indicies = Vec::new();
+
+        //let fcount = result.len();
+        //println!("Face count: {fcount}");
+
+        for face in result.iter() {
+
+            print!("Face details: ");
+            print!("FacePos: {} ", face.side.positive);
+            print!("FacePos: {} ", face.side.axis.to_string());
+            println!();
+
+            let face_indicies = face.indices(verticies.len() as u32);
+            indicies.extend_from_slice(&face_indicies);
+
+            let face_verticies = face.positions(1.0).map(|pos| Vertex {
+                position: pos,
+                color: [0.0, 1.0, 0.0],
+                tex_coords: [0.0, 0.0],
+            });
+            verticies.extend_from_slice(&face_verticies);
+
+            
+
+            /*positions.extend_from_slice(&face.positions(1.0)); // Voxel size is 1m
+            indices.extend_from_slice(&face.indices(positions.len() as u32));
+            normals.extend_from_slice(&face.normals());
+            uvs.extend_from_slice(&face.uvs(false, true));*/
+        
+            /*for v in verticies.iter() {
+                println!("VertexPos: X:{}, Y:{}, Z:{}", v.position[0],v.position[1], v.position[2]);
+            }
+            println!("indicies: ");
+            for i in indicies.iter() {
+                print!("{}, ",i);
+            }
+            println!();*/
+        
+        }
+        let vcount = verticies.len();
+        let icount = indicies.len();
+        println!("Vertex count: {vcount}");
+        println!("Indicies count: {icount}");
+
+        /*let mut mesh = Mesh::new(PrimitiveTopology::TriangleList);
+
+        mesh.set_indices(Some(Indices::U32(indices)));
+
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);*/
+
+        //let verticies: &[Vertex] = positions.iter().map(|p| {Vertex{position: *p, color:[0.0,1.0,0.0], tex_coords: [0.0,0.0] }});
+
         let vertex_buffer = device.create_buffer_init(
             &(wgpu::util::BufferInitDescriptor {
                 label: Some("Vertex Buffer"),
-                contents: bytemuck::cast_slice(VERTICES),
+                contents: bytemuck::cast_slice(&verticies),
                 usage: wgpu::BufferUsages::VERTEX,
             })
         );
@@ -375,14 +466,14 @@ impl State {
         let index_buffer = device.create_buffer_init(
             &(wgpu::util::BufferInitDescriptor {
                 label: Some("Index Buffer"),
-                contents: bytemuck::cast_slice(INDICES),
+                contents: bytemuck::cast_slice(&indicies),
                 usage: wgpu::BufferUsages::INDEX,
             })
         );
 
         let camera = Camera {
-            eye: (0.0, 1.0, 2.0).into(),
-            target: (0.0, 0.0, 0.0).into(),
+            eye: (0.0, 10.0, 2.0).into(),
+            target: (8.0, 8.0, 0.0).into(),
             up: cgmath::Vector3::unit_y(),
             aspect: (config.width as f32) / (config.height as f32),
             fovy: 45.0,
@@ -432,7 +523,7 @@ impl State {
             })
         );
 
-        let instances = (0..NUM_INSTANCES_PER_ROW)
+        /*let instances = (0..NUM_INSTANCES_PER_ROW)
             .flat_map(|z| {
                 (0..NUM_INSTANCES_PER_ROW).map(move |x| {
                     let position =
@@ -465,13 +556,9 @@ impl State {
                 contents: bytemuck::cast_slice(&instance_data),
                 usage: wgpu::BufferUsages::VERTEX,
             })
-        );
+        );*/
 
-        let depth_texture = texture::Texture::create_depth_texture(
-            &device,
-            &config,
-            "depth_texture"
-        );
+        let depth_texture = texture::Texture::create_depth_texture(&device, &config, "depth_texture");
 
         let render_pipeline_layout = device.create_pipeline_layout(
             &(wgpu::PipelineLayoutDescriptor {
@@ -488,8 +575,8 @@ impl State {
                 layout: Some(&render_pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_main"), // 1.
-                    buffers: &[Vertex::desc(), InstanceRaw::desc()], // 2.
+                    entry_point: Some("vs_main"),
+                    buffers: &[Vertex::desc() /*InstanceRaw::desc()*/],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -507,10 +594,11 @@ impl State {
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 }),
                 primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList, // 1.
+                    topology: wgpu::PrimitiveTopology::TriangleList,
                     strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw, // 2.
+                    front_face: wgpu::FrontFace::Ccw,
                     cull_mode: Some(wgpu::Face::Back),
+                    //cull_mode: None,
                     // Setting this to anything other than Fill requires Features::NON_FILL_POLYGON_MODE
                     polygon_mode: wgpu::PolygonMode::Fill,
                     // Requires Features::DEPTH_CLIP_CONTROL
@@ -521,8 +609,8 @@ impl State {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: texture::Texture::DEPTH_FORMAT,
                     depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::Less, // 1.
-                    stencil: wgpu::StencilState::default(), // 2.
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
 
@@ -590,9 +678,10 @@ impl State {
             a: 1.0,
         };
 
-        let num_indices = INDICES.len() as u32;
-
-        let camera_controller = CameraController::new(0.008);
+        //let num_indices = INDICES.len() as u32;
+        let num_indices = indicies.len() as u32;
+        
+        let camera_controller = CameraController::new(0.08);
 
         Ok(Self {
             surface,
@@ -607,8 +696,8 @@ impl State {
 
             depth_texture,
 
-            instances,
-            instance_buffer,
+            //instances,
+            //instance_buffer,
 
             render_pipeline,
 
@@ -625,6 +714,8 @@ impl State {
 
             debugging: false,
             background_colour,
+
+            chunk,
         })
     }
 
@@ -634,11 +725,7 @@ impl State {
             self.config.height = height;
             self.surface.configure(&self.device, &self.config);
             self.is_surface_configured = true;
-            self.depth_texture = texture::Texture::create_depth_texture(
-                &self.device,
-                &self.config,
-                "depth_texture"
-            );
+            self.depth_texture = texture::Texture::create_depth_texture(&self.device, &self.config, "depth_texture");
         }
     }
 
@@ -692,10 +779,10 @@ impl State {
             render_pass.set_bind_group(1, &self.camera_bind_group, &[]);
 
             render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-            render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-            render_pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16); // 1.
-
-            render_pass.draw_indexed(0..self.num_indices, 0, 0..self.instances.len() as _); // 2.
+            //render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+            render_pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32); // 1.
+            //render_pass.draw_indexed(0..self.num_indices, 0, 0..self.instances.len() as _); // 2.
+            render_pass.draw_indexed(0..self.num_indices, 0, 0..1); // 2.
         }
 
         // submit will accept anything that implements IntoIter
@@ -737,21 +824,22 @@ impl State {
     fn update(&mut self) {
         self.camera_controller.update_camera(&mut self.camera);
         self.camera_uniform.update_view_proj(&self.camera);
-        self.queue.write_buffer(
-            &self.camera_buffer,
-            0,
-            bytemuck::cast_slice(&[self.camera_uniform])
-        );
+        self.queue.write_buffer(&self.camera_buffer, 0, bytemuck::cast_slice(&[self.camera_uniform]));
+    }
+
+    fn change_window_title(&self, new_title: String) {
+        self.window.set_title(&new_title);
     }
 }
 
 pub struct App {
     state: Option<State>,
+    fps: fps::FpsCounter,
 }
 
 impl App {
     pub fn new() -> Self {
-        Self { state: None }
+        Self { state: None, fps: fps::FpsCounter::new() }
     }
 }
 
@@ -770,12 +858,7 @@ impl ApplicationHandler<State> for App {
         self.state = Some(event);
     }
 
-    fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        _window_id: winit::window::WindowId,
-        event: WindowEvent
-    ) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: winit::window::WindowId, event: WindowEvent) {
         let state = match &mut self.state {
             Some(canvas) => canvas,
             None => {
@@ -783,6 +866,7 @@ impl ApplicationHandler<State> for App {
             }
         };
 
+        self.fps.update();
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => state.resize(size.width, size.height),
@@ -807,6 +891,12 @@ impl ApplicationHandler<State> for App {
             WindowEvent::CursorMoved { device_id, position } => state.handle_mouse_moved(position),
             _ => {}
         }
+
+        if self.fps.should_update_window_title() {
+            if let Some(state) = &self.state {
+                state.change_window_title(format!("WGPU App - FPS: {:.1}", self.fps.current_fps()));
+            }
+        }
     }
 }
 
@@ -827,10 +917,7 @@ struct Instance {
 impl Instance {
     fn to_raw(&self) -> InstanceRaw {
         InstanceRaw {
-            model: (
-                cgmath::Matrix4::from_translation(self.position) *
-                cgmath::Matrix4::from(self.rotation)
-            ).into(),
+            model: (cgmath::Matrix4::from_translation(self.position) * cgmath::Matrix4::from(self.rotation)).into(),
         }
     }
 }
