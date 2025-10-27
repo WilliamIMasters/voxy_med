@@ -1,44 +1,11 @@
 use std::fmt;
 
-use wgpu::Color;
 
+use crate::block::{Block, BlockData, BlockVisability, BLOCK_REGISTRY};
 
-#[derive(Copy, Clone, Default, PartialEq, Eq, Debug)]
-pub enum Block {
-    #[default]
-    Empty,
-    Opaque(u16),
-    Transparent(u16),
-}
-
-impl Block {
-    fn visibility(&self) -> &BlockVisability {
-        match self {
-            Self::Empty => &BlockVisability::Empty,
-            Self::Opaque(_) => &BlockVisability::Opaque,
-            Self::Transparent(_) => &BlockVisability::Transparent,
-        }
-    }
-}
-
-enum BlockVisability {
-    Empty,Opaque,Transparent
-}
-
-
-pub struct BlockData {
-    pub(crate) name: &'static str,
-    pub(crate) base_colour: [f32;3]
-}
-
-pub static BLOCK_REGISTRY: &[BlockData] = &[
-    BlockData { name: "Grass", base_colour: [0.0,1.0,0.0]},//(0.0,1.0,0.0).into()},
-    BlockData { name: "Stone", base_colour: [0.7,0.7,0.7]},//(0.7,0.7,0.7).into()},
-];
-
-trait Meshable {
-    fn get_mesh(&mut self) -> &QuadGroups;
-    fn generate_mesh(&mut self);
+pub trait Meshable {
+     fn get_mesh(&mut self) -> &QuadGroups;
+     fn generate_mesh(&mut self);
 }
 
 pub struct Chunk {

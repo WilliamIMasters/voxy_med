@@ -12,10 +12,11 @@ use winit::{
 };
 use std::time::{ Instant, Duration };
 
-use crate::{ fps::FpsCounter, voxel::{ Chunk, Block, BlockData } };
+use crate::{ block::{Block, BlockData, BLOCK_REGISTRY}, chunk::{ Chunk, Meshable }, fps::FpsCounter };
 
 mod texture;
-mod voxel;
+mod chunk;
+mod block;
 
 mod fps;
 
@@ -394,7 +395,8 @@ impl State {
             chunk.voxels[i] = voxel;
         }*/
 
-        let result = voxel::simple_mesh(&chunk);
+        let result = chunk.get_mesh();
+        //let result = chunk::simple_mesh(&chunk);
         //let result = voxel::test_mesh(&chunk);
         /*let mut positions = Vec::new();
         let mut indices = Vec::new();
