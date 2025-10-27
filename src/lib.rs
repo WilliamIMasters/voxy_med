@@ -12,7 +12,7 @@ use winit::{
 };
 use std::time::{ Instant, Duration };
 
-use crate::{ fps::FpsCounter, voxel::{ Chunk, MyChunk, MyVoxel } };
+use crate::{ fps::FpsCounter, voxel::{ Chunk, Block, BlockData } };
 
 mod texture;
 mod voxel;
@@ -258,7 +258,7 @@ pub struct State {
     debugging: bool,
     background_colour: wgpu::Color,
 
-    chunk: MyChunk,
+    chunk: Chunk,
 }
 
 impl State {
@@ -372,7 +372,8 @@ impl State {
         );
 
         //let mut chunk = MyChunk::default();
-        let mut chunk = MyChunk::generate_pyramid();
+        let mut chunk = Chunk::default();
+        chunk.generate_data();
         /*for i in 0..MyChunk::size() {
             let (x, y, z) = MyChunk::delinearize(i);
 
@@ -407,18 +408,16 @@ impl State {
         //println!("Face count: {fcount}");
 
         for face in result.iter() {
-
-            print!("Face details: ");
-            print!("FacePos: {} ", face.side.positive);
-            print!("FacePos: {} ", face.side.axis.to_string());
-            println!();
+            
+            let block = face.block();
+            let block_data = face.block_data();
 
             let face_indicies = face.indices(verticies.len() as u32);
             indicies.extend_from_slice(&face_indicies);
 
             let face_verticies = face.positions(1.0).map(|pos| Vertex {
                 position: pos,
-                color: [0.0, 1.0, 0.0],
+                color: block_data.base_colour,
                 tex_coords: [0.0, 0.0],
             });
             verticies.extend_from_slice(&face_verticies);
