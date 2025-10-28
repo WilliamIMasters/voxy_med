@@ -13,8 +13,8 @@ use winit::{
 use std::time::{ Instant, Duration };
 
 use crate::{
-    block::{ Block, BlockData, BLOCK_REGISTRY },
-    camera::Camera,
+    block::{ BLOCK_REGISTRY, Block, BlockData },
+    camera::{ Camera, FpsCamera, FpsCameraController, Projection },
     chunk::{ Chunk, Meshable },
     chunk_manager::ChunkManager,
     fps::FpsCounter,
@@ -69,7 +69,7 @@ const TEST_INDICES: &[u16] = &[0, 1, 4, 1, 2, 4, 2, 3, 4];*/
 //     (NUM_INSTANCES_PER_ROW as f32) * 0.5
 // );
 
-struct CameraController {
+/*struct CameraController {
     speed: f32,
     is_forward_pressed: bool,
     is_backward_pressed: bool,
@@ -135,7 +135,7 @@ impl CameraController {
             camera.eye = camera.target - (forward - right * self.speed).normalize() * forward_mag;
         }
     }
-}
+}*/
 
 struct World {
     chunk_manager: ChunkManager,
@@ -145,8 +145,9 @@ pub struct State {
     render_state: RenderState,
     window: Arc<Window>,
 
-    camera: Camera,
-    camera_controller: CameraController,
+    camera: FpsCamera,
+    projection: Projection,
+    camera_controller: FpsCameraController,
 
     debugging: bool,
     background_colour: wgpu::Color,
@@ -185,7 +186,7 @@ impl State {
             verticies.extend_from_slice(&face_verticies);
         }*/
 
-        let camera = Camera {
+        /*let camera = Camera {
             eye: (0.0, 10.0, 2.0).into(),
             target: (8.0, 8.0, 0.0).into(),
             up: cgmath::Vector3::unit_y(),
@@ -193,9 +194,12 @@ impl State {
             fovy: 45.0,
             znear: 0.1,
             zfar: 100.0,
-        };
+        };*/
+        let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
+        let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 100.0);
+        let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
 
-        let camera_controller = CameraController::new(0.08);
+        //let camera_controller = CameraController::new(0.08);
         let background_colour = wgpu::Color {
             r: 0.1,
             g: 0.2,
@@ -217,14 +221,15 @@ impl State {
             chunk_manager,
         };
 
-        match RenderState::new(&window, &camera).await {
+        match RenderState::new(&window, &camera, &projection).await {
             Ok(render_state) =>
                 Ok(Self {
                     render_state,
                     window,
 
-                    camera_controller,
                     camera,
+                    projection,
+                    camera_controller,
 
                     debugging: false,
                     background_colour,
@@ -237,6 +242,8 @@ impl State {
 
     pub fn resize(&mut self, width: u32, height: u32 /*, queue: &wgpu::Queue*/) {
         if width > 0 && height > 0 {
+            self.projection.resize(width, height);
+
             self.render_state.config.width = width;
             self.render_state.config.height = height;
             self.render_state.surface.configure(&self.render_state.device, &self.render_state.config);
@@ -254,9 +261,8 @@ impl State {
 
         let mut updated_chunks = Vec::new();
         for pos in dirty {
-            
             if let Some(mesh_data) = self.world.chunk_manager.build_chunk_mesh(pos) {
-                updated_chunks.push((pos,mesh_data));
+                updated_chunks.push((pos, mesh_data));
             }
 
             /*if let Some(chunk) = self.world.chunk_manager.get_chunk(pos) {
@@ -287,26 +293,13 @@ impl State {
         }
     }
 
-    fn handle_mouse_moved(&mut self, position: PhysicalPosition<f64>) {
-        if false {
-            return;
-        }
-        let (x, y) = (position.x, position.y);
-
-        let nx = x / (self.render_state.config.width as f64);
-        let ny = y / (self.render_state.config.height as f64);
-
-        self.background_colour = wgpu::Color {
-            r: nx,
-            g: nx / 2.0 + ny / 2.0,
-            b: ny,
-            a: 1.0,
-        };
+    fn handle_mouse_moved(&mut self, mouse_dx: f64, mouse_dy: f64) {
+        self.camera_controller.handle_mouse(mouse_dx, mouse_dy);
     }
 
-    fn update(&mut self) {
-        self.camera_controller.update_camera(&mut self.camera);
-        self.render_state.camera_uniform.update_view_proj(&self.camera);
+    fn update(&mut self, dt: Duration) {
+        self.camera_controller.update_camera(&mut self.camera, dt);
+        self.render_state.camera_uniform.update_view_proj(&self.camera, &self.projection);
         self.render_state.queue.write_buffer(
             &self.render_state.camera_buffer,
             0,
@@ -330,11 +323,14 @@ impl State {
 pub struct App {
     state: Option<State>,
     fps: fps::FpsCounter,
+
+    last_update: Instant,
+    last_render: Instant,
 }
 
 impl App {
     pub fn new() -> Self {
-        Self { state: None, fps: fps::FpsCounter::new() }
+        Self { state: None, fps: fps::FpsCounter::new(), last_render: Instant::now(), last_update: Instant::now() }
     }
 }
 
@@ -344,7 +340,8 @@ impl ApplicationHandler<State> for App {
         let mut window_attributes = Window::default_attributes();
 
         let window = Arc::new(event_loop.create_window(window_attributes).unwrap());
-
+        window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
+        window.set_cursor_visible(false);
         self.state = Some(pollster::block_on(State::new(window)).unwrap());
     }
 
@@ -361,12 +358,16 @@ impl ApplicationHandler<State> for App {
             }
         };
 
-        self.fps.update();
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => state.resize(size.width, size.height),
             WindowEvent::RedrawRequested => {
-                state.update();
+                let now = Instant::now();
+                let dt = now - self.last_render;
+                self.last_render = now;
+
+                state.update(dt);
+
                 match state.render() {
                     Ok(_) => {}
                     // Reconfigure the surface if it's lost or outdated
@@ -383,14 +384,30 @@ impl ApplicationHandler<State> for App {
                 event: KeyEvent { physical_key: PhysicalKey::Code(code), state: key_state, .. },
                 ..
             } => state.handle_key(event_loop, code, key_state.is_pressed()),
-            WindowEvent::CursorMoved { device_id, position } => state.handle_mouse_moved(position),
+            //WindowEvent::CursorMoved { device_id, position } => state.handle_mouse_moved(position),
+
             _ => {}
         }
-
+        self.fps.update();
         if self.fps.should_update_window_title() {
             if let Some(state) = &self.state {
                 state.change_window_title(format!("WGPU App - FPS: {:.1}", self.fps.current_fps()));
             }
+        }
+    }
+
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, device_id: DeviceId, event: DeviceEvent) {
+        let state = match &mut self.state {
+            Some(canvas) => canvas,
+            None => {
+                return;
+            }
+        };
+        match event {
+            DeviceEvent::MouseMotion { delta } => {
+                state.handle_mouse_moved(delta.0, delta.1);
+            }
+            _ => {}
         }
     }
 }

@@ -14,11 +14,11 @@ impl FpsCounter {
             fps: 0.0,
         }
     }
+    
 
     pub fn update(&mut self) {
         self.frame_count += 1;
         let elapsed = self.fps_timer.elapsed();
-
         if elapsed >= Duration::from_secs(1) {
             self.fps = self.frame_count as f32 / elapsed.as_secs_f32();
             self.frame_count = 0;

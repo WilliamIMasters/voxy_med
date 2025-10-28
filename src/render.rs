@@ -3,7 +3,7 @@ use std::{ collections::HashMap, sync::Arc };
 use wgpu::{ util::DeviceExt, Buffer, Color };
 use winit::window::Window;
 
-use crate::{ camera::CameraUniform, chunk::QuadGroups, texture };
+use crate::{ camera::{CameraUniform, FpsCamera, Projection}, chunk::QuadGroups, texture };
 
 pub struct RenderState {
     pub surface: wgpu::Surface<'static>,
@@ -33,7 +33,7 @@ pub struct RenderState {
 }
 
 impl RenderState {
-    pub async fn new(window: &Arc<Window>, camera: &crate::Camera) -> anyhow::Result<RenderState> {
+    pub async fn new(window: &Arc<Window>, camera: &FpsCamera, projection: &Projection) -> anyhow::Result<RenderState> {
         let size = window.inner_size();
 
         // The instance is a handle to our GPU
@@ -157,7 +157,7 @@ impl RenderState {
         );
 
         let mut camera_uniform = CameraUniform::new();
-        camera_uniform.update_view_proj(&camera);
+        camera_uniform.update_view_proj(&camera, &projection);
 
         let camera_buffer = device.create_buffer_init(
             &(wgpu::util::BufferInitDescriptor {
@@ -172,7 +172,7 @@ impl RenderState {
                 entries: &[
                     wgpu::BindGroupLayoutEntry {
                         binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX,
+                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Uniform,
                             has_dynamic_offset: false,

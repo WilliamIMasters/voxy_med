@@ -2,6 +2,7 @@
 // Variables defined with var can be modified but must specify their type. Variables created with let can have their types inferred, but their value cannot be changed during the shader.
 
 struct CameraUniform {
+    view_pos: vec4<f32>,
     view_proj: mat4x4<f32>,
 };
 
@@ -60,6 +61,10 @@ var s_diffuse: sampler;*/
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+
+    //let view_dir = normalize(camera.view_pos.xyz - in.world_position);
+    //let reflect_dir = reflect(-light_dir, in.world_normal);
+
     return vec4<f32>(in.color, 1.0);
     //return textureSample(t_diffuse, s_diffuse, in.tex_coords);
 }

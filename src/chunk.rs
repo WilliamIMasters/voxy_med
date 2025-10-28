@@ -72,6 +72,12 @@ impl Chunk {
     }
 
     pub fn generate_data(&mut self) {
+        match (self.pos.0 + self.pos.1 + self.pos.2) % 3  {
+            0 => generate_pyramid(self),
+            1 => generate_pyramid2(self),
+            2 => generate_as_flat(self),
+            _ => generate_as_flat(self),
+        }
         generate_pyramid(self);
     }
 
