@@ -30,5 +30,5 @@ pub struct BlockData {
 
 pub static BLOCK_REGISTRY: &[BlockData] = &[
     BlockData { name: "Grass", base_colour: [0.0,1.0,0.0]},//(0.0,1.0,0.0).into()},
-    BlockData { name: "Stone", base_colour: [0.7,0.7,0.7]},//(0.7,0.7,0.7).into()},
+    BlockData { name: "Stone", base_colour: [0.3,0.3,0.3]},//(0.7,0.7,0.7).into()},
 ];

@@ -1,25 +1,42 @@
 use std::fmt;
 
-
-use crate::block::{Block, BlockData, BlockVisability, BLOCK_REGISTRY};
+use crate::{block::{ BLOCK_REGISTRY, Block, BlockData, BlockVisability }, chunk_manager::{ChunkManager, NeighbourChunks}};
 
 pub trait Meshable {
-     fn get_mesh(&mut self) -> &QuadGroups;
-     fn generate_mesh(&mut self);
+    fn get_mesh(&mut self) -> &QuadGroups;
+    fn generate_mesh(&mut self);
 }
 
 pub struct Chunk {
-
-    blocks: Box<[Block; 16 * 16 * 16]>,
+    pos: (i32, i32, i32),
+    // blocks: Box<[Block; 16 * 16 * 16]>,
+    pub data: Box<ChunkData>,
     mesh: Option<QuadGroups>,
 }
 
-impl Chunk {
+pub struct ChunkData {
+    blocks: [Block; 16 * 16 * 16],
+}
+impl Default for ChunkData {
+    fn default() -> Self {
+        Self { blocks: [Block::default(); 16*16*16] }
+    }
+}
 
+impl Chunk {
     const CHUNK_WIDTH: usize = 16;
     const X: usize = Self::CHUNK_WIDTH;
     const Y: usize = Self::CHUNK_WIDTH;
     const Z: usize = Self::CHUNK_WIDTH;
+
+    pub fn new(pos: (i32, i32, i32)) -> Self {
+        //Self { pos, blocks: Box::new([Block::default(); 16 * 16 * 16]), mesh: None }
+        Self { pos, data: Box::new(ChunkData::default()), mesh: None }
+    }
+
+    pub fn is_meshed(&self) -> bool {
+        self.mesh.is_some()
+    }
 
     fn size() -> usize {
         return Self::X * Self::Y * Self::Z;
@@ -42,58 +59,26 @@ impl Chunk {
     }
 
     pub fn get(&self, x: usize, y: usize, z: usize) -> Block {
-        return self.blocks[Self::linearize(x, y, z)];
+        return self.data.blocks[Self::linearize(x, y, z)];
     }
 
-    pub fn generate_data(&mut self){
-        self.generate_pyramid();
+    pub fn generate_data(&mut self) {
+        generate_as_flat(self);
     }
 
-    pub fn generate_pyramid(&mut self) {
-        let size = Self::CHUNK_WIDTH; // Assuming `side()` returns the width (e.g., 16)
-        let center_x = size as i32 / 2;
-        let center_z = size as i32 / 2;
-
-        for y in 0..size {
-            // Each layer shrinks as we go up
-            let layer_height = size - y;
-            for x in 0..size {
-                for z in 0..size {
-                    let dx = (x as i32 - center_x).abs();
-                    let dz = (z as i32 - center_z).abs();
-
-                    // Inside the pyramid bounds?
-                    if dx < layer_height as i32 / 2 && dz < layer_height as i32 / 2 {
-                        // Example: use different materials for variety
-                        let voxel = if y % 2 == 0 {
-                            Block::Opaque(0)
-                        } else {
-                            Block::Opaque(1)
-                        };
-                        let i = Self::linearize(x, y, z);
-                        self.blocks[i] = voxel;
-                    }
-                }
-            }
-        }
+    pub fn clone_data(&self) -> ChunkData {
+        ChunkData { blocks: self.data.blocks.clone() }
     }
 }
 
-impl Default for Chunk {
-    fn default() -> Self {
-        Self { blocks: Box::new([Block::default(); 16 * 16 * 16]), mesh: None }
+impl Chunk {
+    pub fn generate_mesh(&mut self , neighbours: &NeighbourChunks) {
+        self.mesh = Some(simple_mesh(&self, neighbours));
     }
-}
 
-impl Meshable for Chunk {
-
-    fn generate_mesh(&mut self) {
-        self.mesh = Some(simple_mesh(&self));
-    }
-    
-    fn get_mesh(&mut self) -> &QuadGroups {
+    pub fn get_mesh(&mut self, neighbours: &NeighbourChunks) -> &QuadGroups {
         if self.mesh.is_none() {
-            self.generate_mesh();
+            self.generate_mesh(neighbours);
         }
         match &self.mesh {
             None => panic!("no mesh found after generating!"),
@@ -102,7 +87,7 @@ impl Meshable for Chunk {
     }
 }
 
-pub fn simple_mesh(chunk: &Chunk) -> QuadGroups {
+pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
     assert!(Chunk::X >= 2);
     assert!(Chunk::Y >= 2);
     assert!(Chunk::Z >= 2);
@@ -133,8 +118,8 @@ pub fn simple_mesh(chunk: &Chunk) -> QuadGroups {
                         let other = neighbor.visibility();
 
                         let generate = match (visibility, other) {
-                            (BlockVisability::Opaque, BlockVisability::Empty) 
-                            | (BlockVisability::Opaque, BlockVisability::Transparent) 
+                            | (BlockVisability::Opaque, BlockVisability::Empty)
+                            | (BlockVisability::Opaque, BlockVisability::Transparent)
                             | (BlockVisability::Transparent, BlockVisability::Empty) => true,
 
                             (BlockVisability::Transparent, BlockVisability::Transparent) => { voxel != neighbor }
@@ -158,11 +143,74 @@ pub fn simple_mesh(chunk: &Chunk) -> QuadGroups {
     buffer
 }
 
+fn generate_as_flat(chunk: &mut Chunk) {
+    let size = Chunk::CHUNK_WIDTH as i32;
+    let y = 1;
+    for x in 1..size {
+        for z in 1..size {
+            let voxel = if x % 2 == 0 { Block::Opaque(0) } else { Block::Opaque(1) };
+            let i = Chunk::linearize(x as usize, y as usize, z as usize);
+            chunk.data.blocks[i] = voxel;
+        }
+    }
+}
 
+pub fn generate_pyramid2(chunk: &mut Chunk) {
+    let size = Chunk::CHUNK_WIDTH; // Assuming `side()` returns the width (e.g., 16)
+    let center_x = (size as i32) / 2;
+    let center_z = (size as i32) / 2;
 
+    for y in 0..size {
+        // Each layer shrinks as we go up
+        let layer_height = size - y;
+        for x in 0..size {
+            for z in 0..size {
+                let dx = ((x as i32) - center_x).abs();
+                let dz = ((z as i32) - center_z).abs();
+
+                // Inside the pyramid bounds?
+                if dx < (layer_height as i32) / 2 && dz < (layer_height as i32) / 2 {
+                    // Example: use different materials for variety
+                    let voxel = if y % 2 == 0 { Block::Opaque(0) } else { Block::Opaque(1) };
+                    let i = Chunk::linearize(x, y, z);
+                    chunk.data.blocks[i] = voxel;
+                }
+            }
+        }
+    }
+}
+
+pub fn generate_pyramid(chunk: &mut Chunk) {
+    let size = Chunk::CHUNK_WIDTH as i32; // e.g., 16
+    let center_x = size / 2;
+    let center_z = size / 2;
+
+    for y in 0..size {
+        // Shrink one block per side as we go up
+        let half_extent = size / 2 - y;
+
+        for x in 0..size {
+            for z in 0..size {
+                let dx = (x - center_x).abs();
+                let dz = (z - center_z).abs();
+
+                // Within current layer bounds
+                if dx <= half_extent && dz <= half_extent {
+                    let voxel = if y % 2 == 0 { Block::Opaque(0) } else { Block::Opaque(1) };
+                    let i = Chunk::linearize(x as usize, y as usize, z as usize);
+                    chunk.data.blocks[i] = voxel;
+                }
+            }
+        }
+
+        // Stop early if the next layer would be empty
+        if half_extent <= 0 {
+            break;
+        }
+    }
+}
 
 // Move to Quad file
-
 #[derive(Copy, Clone, Debug)]
 pub struct Quad {
     pub voxel: [usize; 3],
@@ -175,8 +223,6 @@ pub struct Quad {
 pub struct QuadGroups {
     pub groups: [Vec<Quad>; 6],
 }
-
-
 
 #[derive(Debug)]
 pub enum Axis {
@@ -385,9 +431,6 @@ impl QuadGroups {
             })
     }
 }
-
-
-
 
 /*#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
