@@ -1,6 +1,9 @@
 use std::fmt;
 
-use crate::{block::{ BLOCK_REGISTRY, Block, BlockData, BlockVisability }, chunk_manager::{ChunkManager, NeighbourChunks}};
+use crate::{
+    block::{ BLOCK_REGISTRY, Block, BlockData, BlockVisability },
+    chunk_manager::{ ChunkManager, NeighbourChunks },
+};
 
 pub trait Meshable {
     fn get_mesh(&mut self) -> &QuadGroups;
@@ -17,9 +20,15 @@ pub struct Chunk {
 pub struct ChunkData {
     blocks: [Block; 16 * 16 * 16],
 }
+impl ChunkData {
+    pub fn get(&self, x: usize, y: usize, z: usize) -> Block {
+        let index = x + y * 16 + z * 16 * 16;
+        self.blocks[index]
+    }
+}
 impl Default for ChunkData {
     fn default() -> Self {
-        Self { blocks: [Block::default(); 16*16*16] }
+        Self { blocks: [Block::default(); 16 * 16 * 16] }
     }
 }
 
@@ -63,7 +72,7 @@ impl Chunk {
     }
 
     pub fn generate_data(&mut self) {
-        generate_as_flat(self);
+        generate_pyramid(self);
     }
 
     pub fn clone_data(&self) -> ChunkData {
@@ -72,7 +81,7 @@ impl Chunk {
 }
 
 impl Chunk {
-    pub fn generate_mesh(&mut self , neighbours: &NeighbourChunks) {
+    pub fn generate_mesh(&mut self, neighbours: &NeighbourChunks) {
         self.mesh = Some(simple_mesh(&self, neighbours));
     }
 
@@ -87,6 +96,92 @@ impl Chunk {
     }
 }
 
+fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: &NeighbourChunks) -> [Block;6] {
+    /*let x = pos.0;
+    let y = pos.1;
+    let z = pos.2;
+
+
+    let neighbors = [
+        chunk.get(x - 1, y, z),
+        chunk.get(x + 1, y, z),
+        chunk.get(x, y - 1, z),
+        chunk.get(x, y + 1, z),
+        chunk.get(x, y, z - 1),
+        chunk.get(x, y, z + 1),
+    ];
+
+    neighbors*/
+
+    let x = pos.0;
+    let y = pos.1;
+    let z = pos.2;
+
+    let neighbors = [
+        // Negative X direction
+        if x == 0 {
+            neighbours.neg_x
+                .as_ref()
+                .and_then(|c| Some(c.get(15, y, z)))
+                .unwrap_or(Block::default()) // or whatever your default block is
+        } else {
+            chunk.get(x - 1, y, z)
+        },
+        
+        // Positive X direction
+        if x == 15 {
+            neighbours.pos_x
+                .as_ref()
+                .and_then(|c| Some(c.get(0, y, z)))
+                .unwrap_or(Block::default())
+        } else {
+            chunk.get(x + 1, y, z)
+        },
+        
+        // Negative Y direction
+        if y == 0 {
+            neighbours.neg_y
+                .as_ref()
+                .and_then(|c| Some(c.get(x, 15, z)))
+                .unwrap_or(Block::default())
+        } else {
+            chunk.get(x, y - 1, z)
+        },
+        
+        // Positive Y direction
+        if y == 15 {
+            neighbours.pos_y
+                .as_ref()
+                .and_then(|c| Some(c.get(x, 0, z)))
+                .unwrap_or(Block::default())
+        } else {
+            chunk.get(x, y + 1, z)
+        },
+        
+        // Negative Z direction
+        if z == 0 {
+            neighbours.neg_z
+                .as_ref()
+                .and_then(|c| Some(c.get(x, y, 15)))
+                .unwrap_or(Block::default())
+        } else {
+            chunk.get(x, y, z - 1)
+        },
+        
+        // Positive Z direction
+        if z == 15 {
+            neighbours.pos_z
+                .as_ref()
+                .and_then(|c| Some(c.get(x, y, 0)))
+                .unwrap_or(Block::default())
+        } else {
+            chunk.get(x, y, z + 1)
+        },
+    ];
+
+    neighbors
+}
+
 pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
     assert!(Chunk::X >= 2);
     assert!(Chunk::Y >= 2);
@@ -97,7 +192,7 @@ pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
     for i in 0..Chunk::size() {
         let (x, y, z) = Chunk::delinearize(i);
 
-        if x > 0 && x < Chunk::X - 1 && y > 0 && y < Chunk::Y - 1 && z > 0 && z < Chunk::Z - 1 {
+        //if x > 0 && x < Chunk::X - 1 && y > 0 && y < Chunk::Y - 1 && z > 0 && z < Chunk::Z - 1 {
             let voxel = chunk.get(x, y, z);
 
             match voxel.visibility() {
@@ -105,14 +200,15 @@ pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
                     continue;
                 }
                 visibility => {
-                    let neighbors = [
+                    let neighbors = get_neigboring_blocks((x,y,z), chunk, neighbours);
+                    /* [
                         chunk.get(x - 1, y, z),
                         chunk.get(x + 1, y, z),
                         chunk.get(x, y - 1, z),
                         chunk.get(x, y + 1, z),
                         chunk.get(x, y, z - 1),
                         chunk.get(x, y, z + 1),
-                    ];
+                    ];*/
 
                     for (i, neighbor) in neighbors.into_iter().enumerate() {
                         let other = neighbor.visibility();
@@ -138,7 +234,7 @@ pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
                     }
                 }
             }
-        }
+        //}
     }
     buffer
 }
@@ -146,8 +242,8 @@ pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
 fn generate_as_flat(chunk: &mut Chunk) {
     let size = Chunk::CHUNK_WIDTH as i32;
     let y = 1;
-    for x in 1..size {
-        for z in 1..size {
+    for x in 0..size {
+        for z in 0..size {
             let voxel = if x % 2 == 0 { Block::Opaque(0) } else { Block::Opaque(1) };
             let i = Chunk::linearize(x as usize, y as usize, z as usize);
             chunk.data.blocks[i] = voxel;
@@ -322,9 +418,12 @@ impl<'a> Face<'a> {
         };
 
         let (x, y, z) = (
-            (self.quad.voxel[0] - 1) as f32,
-            (self.quad.voxel[1] - 1) as f32,
-            (self.quad.voxel[2] - 1) as f32,
+            // (self.quad.voxel[0] - 1) as f32,
+            // (self.quad.voxel[1] - 1) as f32,
+            // (self.quad.voxel[2] - 1) as f32,
+            (self.quad.voxel[0] ) as f32,
+            (self.quad.voxel[1] ) as f32,
+            (self.quad.voxel[2] ) as f32,
         );
 
         [

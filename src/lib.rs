@@ -104,37 +104,6 @@ impl CameraController {
             _ => {}
         }
     }
-    fn process_events(&mut self, event: &WindowEvent) -> bool {
-        match event {
-            WindowEvent::KeyboardInput {
-                event: KeyEvent { state, physical_key: PhysicalKey::Code(keycode), .. },
-                ..
-            } => {
-                let is_pressed = *state == ElementState::Pressed;
-                match keycode {
-                    KeyCode::KeyW | KeyCode::ArrowUp => {
-                        self.is_forward_pressed = is_pressed;
-                        true
-                    }
-                    KeyCode::KeyA | KeyCode::ArrowLeft => {
-                        self.is_left_pressed = is_pressed;
-                        true
-                    }
-                    KeyCode::KeyS | KeyCode::ArrowDown => {
-                        self.is_backward_pressed = is_pressed;
-                        true
-                    }
-                    KeyCode::KeyD | KeyCode::ArrowRight => {
-                        self.is_right_pressed = is_pressed;
-                        true
-                    }
-                    _ => false,
-                }
-            }
-            _ => false,
-        }
-    }
-
     fn update_camera(&self, camera: &mut Camera) {
         use cgmath::InnerSpace;
         let forward = camera.target - camera.eye;
@@ -237,13 +206,13 @@ impl State {
         let mut chunk_manager = ChunkManager::new();
         chunk_manager.load_chunk((0, 0, 0));
         chunk_manager.load_chunk((0, 0, 1));
-        /*chunk_manager.load_chunk((0, 0, -1));
+        chunk_manager.load_chunk((0, 0, -1));
         chunk_manager.load_chunk((1, 0, 0));
         chunk_manager.load_chunk((-1, 0, 0));
         chunk_manager.load_chunk((1, 0, 1));
         chunk_manager.load_chunk((1, 0, -1));
         chunk_manager.load_chunk((-1, 0, 1));
-        chunk_manager.load_chunk((-1, 0, -1));*/
+        chunk_manager.load_chunk((-1, 0, -1));
         let world = World {
             chunk_manager,
         };
