@@ -18,7 +18,7 @@ pub struct Chunk {
 }
 
 pub struct ChunkData {
-    blocks: [Block; 16 * 16 * 16],
+    pub blocks: [Block; 16 * 16 * 16],
 }
 impl ChunkData {
     pub fn get(&self, x: usize, y: usize, z: usize) -> Block {
@@ -33,7 +33,8 @@ impl Default for ChunkData {
 }
 
 impl Chunk {
-    const CHUNK_WIDTH: usize = 16;
+    pub const CHUNK_WIDTH: usize = 16;
+    pub const CHUNK_HEIGHT: usize = 16;
     const X: usize = Self::CHUNK_WIDTH;
     const Y: usize = Self::CHUNK_WIDTH;
     const Z: usize = Self::CHUNK_WIDTH;
@@ -51,7 +52,7 @@ impl Chunk {
         return Self::X * Self::Y * Self::Z;
     }
 
-    fn linearize(x: usize, y: usize, z: usize) -> usize {
+    pub fn linearize(x: usize, y: usize, z: usize) -> usize {
         x + y * Self::X + z * Self::X * Self::Y
     }
 
@@ -78,7 +79,7 @@ impl Chunk {
             2 => generate_as_flat(self),
             _ => generate_as_flat(self),
         }
-        generate_pyramid(self);
+        //generate_pyramid(self);
     }
 
     pub fn clone_data(&self) -> ChunkData {

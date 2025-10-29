@@ -1,15 +1,16 @@
 use std::collections::HashMap;
 
-use crate::{ block::Block, chunk::{Chunk, ChunkData}, render::MeshData };
+use crate::{ block::Block, chunk::{Chunk, ChunkData}, render::MeshData, world_generator::{self, WorldGenerator} };
 
 pub struct ChunkManager {
     chunks: HashMap<(i32, i32, i32), Chunk>,
     dirty_chunks: Vec<(i32, i32, i32)>,
+    world_generator: WorldGenerator
 }
 
 impl ChunkManager {
-    pub fn new() -> Self {
-        Self { chunks: [].into(), dirty_chunks: [].into() }
+    pub fn new(world_generator: WorldGenerator) -> Self {
+        Self { chunks: [].into(), dirty_chunks: [].into(), world_generator }
     }
 
     pub fn loaded_chunk_count(&self) -> usize {
@@ -79,7 +80,9 @@ impl ChunkManager {
         }
 
         let mut new_chunk = Chunk::new(pos);
-        new_chunk.generate_data();
+        self.world_generator.generate_chunk(pos, &mut new_chunk);
+
+        //new_chunk.generate_data();
 
         self.chunks.insert(pos, new_chunk);
     }

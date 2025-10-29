@@ -19,6 +19,7 @@ use crate::{
     chunk_manager::ChunkManager,
     fps::FpsCounter,
     render::{ MeshData, RenderState },
+    world_generator::{ WorldGenerator },
 };
 
 mod texture;
@@ -28,6 +29,7 @@ mod render;
 mod camera;
 mod fps;
 mod chunk_manager;
+mod world_generator;
 
 // color: [0.5, 0.0, 0.5],
 
@@ -196,7 +198,7 @@ impl State {
             zfar: 100.0,
         };*/
         let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
-        let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 100.0);
+        let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
         let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
 
         //let camera_controller = CameraController::new(0.08);
@@ -207,16 +209,28 @@ impl State {
             a: 1.0,
         };
 
-        let mut chunk_manager = ChunkManager::new();
-        chunk_manager.load_chunk((0, 0, 0));
-        chunk_manager.load_chunk((0, 0, 1));
+        let world_generator = WorldGenerator::new(123);
+
+        let mut chunk_manager = ChunkManager::new(world_generator);
+
+        let initial_gen_size = 16;
+        let half_gen_size = initial_gen_size / 2;
+        for x in -half_gen_size..half_gen_size {
+            for y in -half_gen_size..half_gen_size {
+                for z in -half_gen_size..half_gen_size {
+                    chunk_manager.load_chunk((x,y, z));
+                }
+            }
+        }
+
+        /*chunk_manager.load_chunk((0, 0, 1));
         chunk_manager.load_chunk((0, 0, -1));
         chunk_manager.load_chunk((1, 0, 0));
         chunk_manager.load_chunk((-1, 0, 0));
         chunk_manager.load_chunk((1, 0, 1));
         chunk_manager.load_chunk((1, 0, -1));
         chunk_manager.load_chunk((-1, 0, 1));
-        chunk_manager.load_chunk((-1, 0, -1));
+        chunk_manager.load_chunk((-1, 0, -1));*/
         let world = World {
             chunk_manager,
         };
