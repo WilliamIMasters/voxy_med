@@ -1,9 +1,14 @@
-use std::{ collections::HashMap, sync::Arc };
+use std::{ collections::HashMap, iter, sync::Arc };
 
 use wgpu::{ util::DeviceExt, Buffer, Color };
 use winit::window::Window;
 
-use crate::{ camera::{CameraUniform, FpsCamera, Projection}, chunk::QuadGroups, texture };
+use crate::{
+    camera::{ CameraUniform, FpsCamera, Projection },
+    chunk::{ Chunk, QuadGroups },
+    chunk_manager::{ChunkWithNeighbours, NeighbourChunks},
+    texture,
+};
 
 pub struct RenderState {
     pub surface: wgpu::Surface<'static>,
@@ -480,18 +485,19 @@ impl RenderState {
                 })
             );
 
-            if(!debugging) {
-               render_pass.set_pipeline(&self.render_pipeline);
+            if !debugging {
+                render_pass.set_pipeline(&self.render_pipeline);
             } else {
-                              render_pass.set_pipeline(&self.debug_pipeline);
-
+                render_pass.set_pipeline(&self.debug_pipeline);
             }
 
             render_pass.set_bind_group(0, &self.diffuse_bind_group, &[]);
             render_pass.set_bind_group(1, &self.camera_bind_group, &[]);
 
             for (pos, mesh) in &self.chunk_meshes {
-                if mesh.index_count == 0 {continue;}
+                if mesh.index_count == 0 {
+                    continue;
+                }
                 render_pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 render_pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 render_pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -546,13 +552,14 @@ struct Vertex {
     position: [f32; 3],
     color: [f32; 3],
     tex_coords: [f32; 2],
+    light: f32,
 }
 
 impl Vertex {
     const ATTRIBS: [
         wgpu::VertexAttribute;
-        3
-    ] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
+        4
+    ] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32];
     fn desc() -> wgpu::VertexBufferLayout<'static> {
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
@@ -568,7 +575,13 @@ pub struct MeshData {
 }
 
 impl MeshData {
-    pub fn from_quad_groups(quad_groups: &QuadGroups, chunk_pos: (i32, i32, i32)) -> Self {
+    pub fn from_quad_groups(
+        quad_groups: &QuadGroups,
+        chunk_pos: (i32, i32, i32),
+        chunk_with_neighbours: ChunkWithNeighbours
+        //chunk: &Chunk,
+        //neighbours: &NeighbourChunks
+    ) -> Self {
         const CHUNK_SIZE: f32 = 16.0;
         let chunk_offset = [
             (chunk_pos.0 as f32) * CHUNK_SIZE,
@@ -579,23 +592,43 @@ impl MeshData {
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
 
-        for face in quad_groups.iter() {
-            let block = face.block();
+        for face in quad_groups.iter_with_ao(&chunk_with_neighbours) {
+            //let block = face.block();
             let block_data = face.block_data();
 
             let face_indicies = face.indices(vertices.len() as u32);
             indices.extend_from_slice(&face_indicies);
 
-            let face_verticies = face.positions(1.0).map(|mut pos| {
-                pos[0] += chunk_offset[0];
-                pos[1] += chunk_offset[1];
-                pos[2] += chunk_offset[2];
-                Vertex {
-                    position: pos,
-                    color: block_data.base_colour,
-                    tex_coords: [0.0, 0.0],
-                }
-            });
+            let face_verticies: [Vertex; 4] = face
+                .positions(1.0)
+                .iter()
+                .enumerate()
+                .map(|(i, pos)| {
+                    //pos[0] += chunk_offset[0];
+                    //pos[1] += chunk_offset[1];
+                    //pos[2] += chunk_offset[2];
+
+                    let position: [f32; 3] = [
+                        pos[0] + chunk_offset[0],
+                        pos[1] + chunk_offset[1],
+                        pos[2] + chunk_offset[2],
+                    ];
+                    let mut light = match face.aos[i] {
+                        0 => 0.4,
+                        1 => 0.6,
+                        2 => 0.8,
+                        _ => 1.0,
+                    };
+                    Vertex {
+                        position: position,
+                        color: block_data.base_colour,
+                        tex_coords: [0.0, 0.0],
+                        light: light,
+                    }
+                })
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap();
             vertices.extend_from_slice(&face_verticies);
         }
 

@@ -15,7 +15,7 @@ use std::time::{ Instant, Duration };
 use crate::{
     block::{ BLOCK_REGISTRY, Block, BlockData },
     camera::{ Camera, FpsCamera, FpsCameraController, Projection },
-    chunk::{ Chunk, Meshable },
+    chunk::{ Chunk },
     chunk_manager::ChunkManager,
     fps::FpsCounter,
     render::{ MeshData, RenderState },

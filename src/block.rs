@@ -16,6 +16,12 @@ impl Block {
             Self::Transparent(_) => &BlockVisability::Transparent,
         }
     }
+    pub fn is_opaque(&self) -> bool {
+        match self {
+            Self::Opaque(_) => true,
+            _ => false,
+        }
+    }
 }
 
 pub enum BlockVisability {

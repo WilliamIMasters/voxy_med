@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
-use crate::{ block::Block, chunk::{Chunk, ChunkData}, render::MeshData, world_generator::{self, WorldGenerator} };
+use crate::{ block::Block, chunk::{ Chunk, ChunkData }, render::MeshData, world_generator::{ self, WorldGenerator } };
 
 pub struct ChunkManager {
     chunks: HashMap<(i32, i32, i32), Chunk>,
     dirty_chunks: Vec<(i32, i32, i32)>,
-    world_generator: WorldGenerator
+    world_generator: WorldGenerator,
 }
 
 impl ChunkManager {
@@ -25,18 +25,18 @@ impl ChunkManager {
     }
 
     pub fn get_chunk(&mut self, pos: (i32, i32, i32)) -> Option<&mut Chunk> {
-      
         self.chunks.get_mut(&pos)
     }
 
     //pub fn queue_load_chunk() {}
 
     pub fn build_chunk_mesh(&mut self, pos: (i32, i32, i32)) -> Option<MeshData> {
+        let neighbours = self.collect_neighbours(pos);
+        let chunk = self.chunks.get(&pos)?;
+        let mesh = chunk.generate_quadgroup(&neighbours);
 
-      let neighbours = self.collect_neighbours(pos);
-      let chunk = self.chunks.get_mut(&pos)?;
-      let mesh = chunk.get_mesh(&neighbours);
-      Some(MeshData::from_quad_groups(mesh, pos))
+        let chunk_with_neighbours = ChunkWithNeighbours { center: chunk, neighbours: &neighbours };
+        Some(MeshData::from_quad_groups(&mesh, pos, chunk_with_neighbours))
         /*let chunk = self.chunks.get_mut(&pos)?;
 
         let mesh = chunk.get_mesh(self); // mutably borrows both chunk + manager
@@ -98,6 +98,53 @@ impl ChunkManager {
     }
 }
 
+pub struct ChunkWithNeighbours<'a> {
+    pub center: &'a Chunk,
+    pub neighbours: &'a NeighbourChunks,
+}
+impl<'a> ChunkWithNeighbours<'a> {
+    pub fn new(center: &'a Chunk, neighbours: &'a NeighbourChunks) -> Self {
+        Self { center, neighbours }
+    }
+
+    pub fn get(&self, x: i32, y: i32, z: i32) -> Block {
+        // ✅ If inside this chunk’s bounds
+        /*if (0..Chunk::X as i32).contains(&x)
+            && (0..Chunk::Y as i32).contains(&y)
+            && (0..Chunk::Z as i32).contains(&z)
+        {
+            return self.center.get(x as usize, y as usize, z as usize);
+        }*/
+        if x > 0 && x < (Chunk::X as i32) && y > 0 && y < (Chunk::Y as i32) && z > 0 && z < (Chunk::Z as i32) {
+            return self.center.get(x as usize, y as usize, z as usize);
+        }
+        return Block::Empty;
+        // ✅ Determine which neighbour to use
+        let (nx, ny, nz, chunk_opt): (usize, usize, usize, Option<ChunkData>) = 
+        if x < 0 {
+            ((x + (Chunk::X as i32)) as usize, y as usize, z as usize, self.neighbours.neg_x)
+        } else if x >= (Chunk::X as i32) {
+            ((x - (Chunk::X as i32)) as usize, y as usize, z as usize, self.neighbours.pos_x)
+        } else if y < 0 {
+            (x as usize, (y + (Chunk::Y as i32)) as usize, z as usize, self.neighbours.neg_y)
+        } else if y >= (Chunk::Y as i32) {
+            (x as usize, (y - (Chunk::Y as i32)) as usize, z as usize, self.neighbours.pos_y)
+        } else if z < 0 {
+            (x as usize, y as usize, (z + (Chunk::Z as i32)) as usize, self.neighbours.neg_z)
+        } else if z >= (Chunk::Z as i32) {
+            (x as usize, y as usize, (z - (Chunk::Z as i32)) as usize, self.neighbours.pos_z)
+        } else {
+            return Block::Empty; // should never happen
+        };
+
+        // ✅ Try to get voxel from neighbour
+        if let Some(neighbour) = chunk_opt {
+            neighbour.get(nx, ny, nz)
+        } else {
+            Block::Empty
+        }
+    }
+}
 
 pub struct NeighbourChunks {
     pub pos_x: Option<ChunkData>,

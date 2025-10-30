@@ -2,13 +2,8 @@ use std::fmt;
 
 use crate::{
     block::{ BLOCK_REGISTRY, Block, BlockData, BlockVisability },
-    chunk_manager::{ ChunkManager, NeighbourChunks },
+    chunk_manager::{ ChunkManager, ChunkWithNeighbours, NeighbourChunks },
 };
-
-pub trait Meshable {
-    fn get_mesh(&mut self) -> &QuadGroups;
-    fn generate_mesh(&mut self);
-}
 
 pub struct Chunk {
     pos: (i32, i32, i32),
@@ -17,6 +12,7 @@ pub struct Chunk {
     mesh: Option<QuadGroups>,
 }
 
+#[derive(Copy, Clone)]
 pub struct ChunkData {
     pub blocks: [Block; 16 * 16 * 16],
 }
@@ -35,9 +31,9 @@ impl Default for ChunkData {
 impl Chunk {
     pub const CHUNK_WIDTH: usize = 16;
     pub const CHUNK_HEIGHT: usize = 16;
-    const X: usize = Self::CHUNK_WIDTH;
-    const Y: usize = Self::CHUNK_WIDTH;
-    const Z: usize = Self::CHUNK_WIDTH;
+    pub const X: usize = Self::CHUNK_WIDTH;
+    pub const Y: usize = Self::CHUNK_WIDTH;
+    pub const Z: usize = Self::CHUNK_WIDTH;
 
     pub fn new(pos: (i32, i32, i32)) -> Self {
         //Self { pos, blocks: Box::new([Block::default(); 16 * 16 * 16]), mesh: None }
@@ -73,7 +69,7 @@ impl Chunk {
     }
 
     pub fn generate_data(&mut self) {
-        match (self.pos.0 + self.pos.1 + self.pos.2) % 3  {
+        match (self.pos.0 + self.pos.1 + self.pos.2) % 3 {
             0 => generate_pyramid(self),
             1 => generate_pyramid2(self),
             2 => generate_as_flat(self),
@@ -88,11 +84,11 @@ impl Chunk {
 }
 
 impl Chunk {
-    pub fn generate_mesh(&mut self, neighbours: &NeighbourChunks) {
-        self.mesh = Some(simple_mesh(&self, neighbours));
+    pub fn generate_quadgroup(&self, neighbours: &NeighbourChunks) -> QuadGroups{
+        simple_mesh(&self, neighbours)
     }
 
-    pub fn get_mesh(&mut self, neighbours: &NeighbourChunks) -> &QuadGroups {
+    /*pub fn get_mesh(&mut self, neighbours: &NeighbourChunks) -> &QuadGroups {
         if self.mesh.is_none() {
             self.generate_mesh(neighbours);
         }
@@ -100,10 +96,10 @@ impl Chunk {
             None => panic!("no mesh found after generating!"),
             Some(mesh) => mesh,
         }
-    }
+    }*/
 }
 
-fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: &NeighbourChunks) -> [Block;6] {
+fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: &NeighbourChunks) -> [Block; 6] {
     /*let x = pos.0;
     let y = pos.1;
     let z = pos.2;
@@ -134,7 +130,7 @@ fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: 
         } else {
             chunk.get(x - 1, y, z)
         },
-        
+
         // Positive X direction
         if x == 15 {
             neighbours.pos_x
@@ -144,7 +140,7 @@ fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: 
         } else {
             chunk.get(x + 1, y, z)
         },
-        
+
         // Negative Y direction
         if y == 0 {
             neighbours.neg_y
@@ -154,7 +150,7 @@ fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: 
         } else {
             chunk.get(x, y - 1, z)
         },
-        
+
         // Positive Y direction
         if y == 15 {
             neighbours.pos_y
@@ -164,7 +160,7 @@ fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: 
         } else {
             chunk.get(x, y + 1, z)
         },
-        
+
         // Negative Z direction
         if z == 0 {
             neighbours.neg_z
@@ -174,7 +170,7 @@ fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: 
         } else {
             chunk.get(x, y, z - 1)
         },
-        
+
         // Positive Z direction
         if z == 15 {
             neighbours.pos_z
@@ -200,47 +196,39 @@ pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
         let (x, y, z) = Chunk::delinearize(i);
 
         //if x > 0 && x < Chunk::X - 1 && y > 0 && y < Chunk::Y - 1 && z > 0 && z < Chunk::Z - 1 {
-            let voxel = chunk.get(x, y, z);
+        let voxel = chunk.get(x, y, z);
 
-            match voxel.visibility() {
-                BlockVisability::Empty => {
-                    continue;
-                }
-                visibility => {
-                    let neighbors = get_neigboring_blocks((x,y,z), chunk, neighbours);
-                    /* [
-                        chunk.get(x - 1, y, z),
-                        chunk.get(x + 1, y, z),
-                        chunk.get(x, y - 1, z),
-                        chunk.get(x, y + 1, z),
-                        chunk.get(x, y, z - 1),
-                        chunk.get(x, y, z + 1),
-                    ];*/
+        match voxel.visibility() {
+            BlockVisability::Empty => {
+                continue;
+            }
+            visibility => {
+                let neighbors = get_neigboring_blocks((x, y, z), chunk, neighbours);
 
-                    for (i, neighbor) in neighbors.into_iter().enumerate() {
-                        let other = neighbor.visibility();
+                for (i, neighbor) in neighbors.into_iter().enumerate() {
+                    let other = neighbor.visibility();
 
-                        let generate = match (visibility, other) {
-                            | (BlockVisability::Opaque, BlockVisability::Empty)
-                            | (BlockVisability::Opaque, BlockVisability::Transparent)
-                            | (BlockVisability::Transparent, BlockVisability::Empty) => true,
+                    let generate = match (visibility, other) {
+                        | (BlockVisability::Opaque, BlockVisability::Empty)
+                        | (BlockVisability::Opaque, BlockVisability::Transparent)
+                        | (BlockVisability::Transparent, BlockVisability::Empty) => true,
 
-                            (BlockVisability::Transparent, BlockVisability::Transparent) => { voxel != neighbor }
+                        (BlockVisability::Transparent, BlockVisability::Transparent) => { voxel != neighbor }
 
-                            (_, _) => false,
-                        };
+                        (_, _) => false,
+                    };
 
-                        if generate {
-                            buffer.groups[i].push(Quad {
-                                voxel: [x, y, z],
-                                block: voxel,
-                                width: 1,
-                                height: 1,
-                            });
-                        }
+                    if generate {
+                        buffer.groups[i].push(Quad {
+                            voxel: [x, y, z],
+                            block: voxel,
+                            width: 1,
+                            height: 1,
+                        });
                     }
                 }
             }
+        }
         //}
     }
     buffer
@@ -371,6 +359,7 @@ impl Side {
 pub struct Face<'a> {
     pub(crate) side: Side,
     quad: &'a Quad,
+    pub(crate) aos: [u32; 4],
 }
 
 impl<'a> Face<'a> {
@@ -428,9 +417,9 @@ impl<'a> Face<'a> {
             // (self.quad.voxel[0] - 1) as f32,
             // (self.quad.voxel[1] - 1) as f32,
             // (self.quad.voxel[2] - 1) as f32,
-            (self.quad.voxel[0] ) as f32,
-            (self.quad.voxel[1] ) as f32,
-            (self.quad.voxel[2] ) as f32,
+            self.quad.voxel[0] as f32,
+            self.quad.voxel[1] as f32,
+            self.quad.voxel[2] as f32,
         );
 
         [
@@ -534,10 +523,117 @@ impl QuadGroups {
             .map(|(index, quad)| Face {
                 side: index.into(),
                 quad,
+                aos: [0; 4],
             })
+    }
+
+    pub fn iter_with_ao(&self, chunk: &ChunkWithNeighbours) -> impl Iterator<Item = Face> {
+        self.iter().map(|face| {
+            let aos = face_aos(&face, chunk);
+            //face.aos = aos;
+            //face
+            Face { side: face.side, quad: face.quad, aos }
+        })
     }
 }
 
+fn face_aos(face: &Face, chunk: &ChunkWithNeighbours) -> [u32;4] {
+    let [x, y, z] = face.voxel();
+    
+    let x :i32= x.try_into().unwrap();
+    let y :i32= y.try_into().unwrap();
+    let z :i32= z.try_into().unwrap();
+
+    match (&face.side.axis, face.side.positive) {
+        (Axis::X, false) => side_aos([
+            chunk.get(x - 1, y, z + 1),
+            chunk.get(x - 1, y - 1, z + 1),
+            chunk.get(x - 1, y - 1, z),
+            chunk.get(x - 1, y - 1, z - 1),
+            chunk.get(x - 1, y, z - 1),
+            chunk.get(x - 1, y + 1, z - 1),
+            chunk.get(x - 1, y + 1, z),
+            chunk.get(x - 1, y + 1, z + 1),
+        ]),
+        (Axis::X, true)  => side_aos([
+            chunk.get(x + 1, y, z - 1),
+            chunk.get(x + 1, y - 1, z - 1),
+            chunk.get(x + 1, y - 1, z),
+            chunk.get(x + 1, y - 1, z + 1),
+            chunk.get(x + 1, y, z + 1),
+            chunk.get(x + 1, y + 1, z + 1),
+            chunk.get(x + 1, y + 1, z),
+            chunk.get(x + 1, y + 1, z - 1),
+        ]),
+        (Axis::Y, false)  => side_aos([
+            chunk.get(x - 1, y - 1, z),
+            chunk.get(x - 1, y - 1, z + 1),
+            chunk.get(x, y - 1, z + 1),
+            chunk.get(x + 1, y - 1, z + 1),
+            chunk.get(x + 1, y - 1, z),
+            chunk.get(x + 1, y - 1, z - 1),
+            chunk.get(x, y - 1, z - 1),
+            chunk.get(x - 1, y - 1, z - 1),
+        ]),
+        (Axis::Y, true)  => side_aos([
+            chunk.get(x, y + 1, z + 1),
+            chunk.get(x - 1, y + 1, z + 1),
+            chunk.get(x - 1, y + 1, z),
+            chunk.get(x - 1, y + 1, z - 1),
+            chunk.get(x, y + 1, z - 1),
+            chunk.get(x + 1, y + 1, z - 1),
+            chunk.get(x + 1, y + 1, z),
+            chunk.get(x + 1, y + 1, z + 1),
+        ]),
+        (Axis::Z, false)  => side_aos([
+            chunk.get(x - 1, y, z - 1),
+            chunk.get(x - 1, y - 1, z - 1),
+            chunk.get(x, y - 1, z - 1),
+            chunk.get(x + 1, y - 1, z - 1),
+            chunk.get(x + 1, y, z - 1),
+            chunk.get(x + 1, y + 1, z - 1),
+            chunk.get(x, y + 1, z - 1),
+            chunk.get(x - 1, y + 1, z - 1),
+        ]),
+        (Axis::Z, true)  => side_aos([
+            chunk.get(x + 1, y, z + 1),
+            chunk.get(x + 1, y - 1, z + 1),
+            chunk.get(x, y - 1, z + 1),
+            chunk.get(x - 1, y - 1, z + 1),
+            chunk.get(x - 1, y, z + 1),
+            chunk.get(x - 1, y + 1, z + 1),
+            chunk.get(x, y + 1, z + 1),
+            chunk.get(x + 1, y + 1, z + 1),
+        ]),
+    }
+}
+fn side_aos(neighbors: [Block; 8]) -> [u32; 4] {
+    let ns = [
+        neighbors[0].is_opaque(),
+        neighbors[1].is_opaque(),
+        neighbors[2].is_opaque(),
+        neighbors[3].is_opaque(),
+        neighbors[4].is_opaque(),
+        neighbors[5].is_opaque(),
+        neighbors[6].is_opaque(),
+        neighbors[7].is_opaque(),
+    ];
+
+    [
+        ao_value(ns[0], ns[1], ns[2]),
+        ao_value(ns[2], ns[3], ns[4]),
+        ao_value(ns[6], ns[7], ns[0]),
+        ao_value(ns[4], ns[5], ns[6]),
+    ]
+}
+fn ao_value(side1: bool, corner: bool, side2: bool) -> u32 {
+    match (side1, corner, side2) {
+        (true, _, true) => 0,
+        (true, true, false) | (false, true, true) => 1,
+        (false, false, false) => 3,
+        _ => 2,
+    }
+}
 /*#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
     Empty,

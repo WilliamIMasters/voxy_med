@@ -13,11 +13,13 @@ struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) color: vec3<f32>,
     @location(2) tex_coords: vec2<f32>,
+    @location(3) light: f32,
 };
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) color: vec3<f32>,
     @location(1) tex_coords: vec2<f32>,
+    @location(3) light: f32,
 };
 
 /*struct InstanceInput {
@@ -44,6 +46,7 @@ fn vs_main(
 
     out.color = model.color;
     out.tex_coords = model.tex_coords;
+    out.light = model.light;
 
     //out.clip_position = camera.view_proj * model_matrix * vec4<f32>(model.position, 1.0);
     out.clip_position = camera.view_proj * vec4<f32>(model.position, 1.0);
@@ -65,7 +68,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     //let view_dir = normalize(camera.view_pos.xyz - in.world_position);
     //let reflect_dir = reflect(-light_dir, in.world_normal);
 
-    return vec4<f32>(in.color, 1.0);
+    return vec4<f32>(in.color*in.light, 1.0);
     //return textureSample(t_diffuse, s_diffuse, in.tex_coords);
 }
 
