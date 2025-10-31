@@ -56,10 +56,10 @@ fn vs_main(
 
 // Fragment shader
 
-/*@group(0) @binding(0)
+@group(0) @binding(0)
 var t_diffuse: texture_2d<f32>;
 @group(0) @binding(1)
-var s_diffuse: sampler;*/
+var s_diffuse: sampler;
 
 
 @fragment
@@ -68,8 +68,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     //let view_dir = normalize(camera.view_pos.xyz - in.world_position);
     //let reflect_dir = reflect(-light_dir, in.world_normal);
 
-    return vec4<f32>(in.color*in.light, 1.0);
-    //return textureSample(t_diffuse, s_diffuse, in.tex_coords);
+    //return vec4<f32>(in.color*in.light, 1.0);
+    let output = textureSample(t_diffuse, s_diffuse, in.tex_coords)*in.light;
+    let lit_color = vec4<f32>(output.rgb * in.light, output.a);
+    return lit_color;
 }
 
 /*@fragment

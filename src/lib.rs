@@ -330,7 +330,8 @@ impl State {
         println!("Debugging toggled: {}", self.debugging);
 
         println!("Chunks loaded: {}", self.world.chunk_manager.loaded_chunk_count());
-        println!("Chunks meshed: {}", self.world.chunk_manager.meshed_chunk_count());
+        println!("Chunks meshed: {}", self.render_state.get_meshed_chunks_count() );//world.chunk_manager.meshed_chunk_count());
+        println!("Chunks meshed: {}", self.render_state.get_vertex_count());
     }
 }
 

@@ -99,8 +99,8 @@ impl RenderState {
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
 
-        let diffuse_bytes = include_bytes!("../assets/happy-tree.png");
-        let diffuse_texture = texture::Texture::from_bytes(&device, &queue, diffuse_bytes, "happy-tree.png").unwrap(); // CHANGED!
+        let diffuse_bytes = include_bytes!("../assets/block_sprites_1.png");
+        let diffuse_texture = texture::Texture::from_bytes(&device, &queue, diffuse_bytes, "block_sprites_1.png").unwrap(); // CHANGED!
 
         let texture_bind_group_layout = device.create_bind_group_layout(
             &(wgpu::BindGroupLayoutDescriptor {
@@ -517,8 +517,6 @@ impl RenderState {
         Ok(())
     }
 
-    //pub fn upload_chunk_mesh(&mut self, pos: (i32, i32, i32), mesh: &MeshData) {}
-
     pub fn upload_chunk_mesh(&mut self, pos: (i32, i32, i32), mesh: &MeshData) {
         let vertex_buffer = self.device.create_buffer_init(
             &(wgpu::util::BufferInitDescriptor {
@@ -540,9 +538,17 @@ impl RenderState {
             vertex_buffer,
             index_buffer,
             index_count: mesh.indices.len() as u32,
+            vertex_count: mesh.vertices.len() as u32
         };
 
         self.chunk_meshes.insert(pos, chunk_mesh);
+    }
+
+    pub fn get_meshed_chunks_count(&self) -> usize {
+        self.chunk_meshes.len()
+    }
+    pub fn get_vertex_count(&self) -> usize {
+        self.chunk_meshes.values().map(|mc| mc.vertex_count).collect::<Vec<_>>().into_iter().sum::<u32>() as usize
     }
 }
 
@@ -596,6 +602,8 @@ impl MeshData {
             //let block = face.block();
             let block_data = face.block_data();
 
+            let face_tex_coords = block_data.get_face_tex_coords(&face.side.axis, &face.side.positive);
+
             let face_indicies = face.indices(vertices.len() as u32);
             indices.extend_from_slice(&face_indicies);
 
@@ -604,25 +612,25 @@ impl MeshData {
                 .iter()
                 .enumerate()
                 .map(|(i, pos)| {
-                    //pos[0] += chunk_offset[0];
-                    //pos[1] += chunk_offset[1];
-                    //pos[2] += chunk_offset[2];
 
                     let position: [f32; 3] = [
                         pos[0] + chunk_offset[0],
                         pos[1] + chunk_offset[1],
                         pos[2] + chunk_offset[2],
                     ];
-                    let mut light = match face.aos[i] {
+                    let light = match face.aos[i] {
                         0 => 0.4,
                         1 => 0.6,
                         2 => 0.8,
                         _ => 1.0,
                     };
+
+                    
+
                     Vertex {
                         position: position,
                         color: block_data.base_colour,
-                        tex_coords: [0.0, 0.0],
+                        tex_coords: face_tex_coords[i],
                         light: light,
                     }
                 })
@@ -640,4 +648,5 @@ pub struct ChunkMesh {
     pub vertex_buffer: Buffer,
     pub index_buffer: Buffer,
     pub index_count: u32,
+    pub vertex_count: u32,
 }
