@@ -22,6 +22,12 @@ impl Block {
             _ => false,
         }
     }
+    pub fn is_solid(&self) -> bool {
+        match self {
+            Self::Empty => false,
+            _ => true,
+        }
+    }
 }
 
 // Opaque Blocks

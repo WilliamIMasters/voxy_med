@@ -24,7 +24,11 @@ impl ChunkManager {
             .count()
     }
 
-    pub fn get_chunk(&mut self, pos: (i32, i32, i32)) -> Option<&mut Chunk> {
+    pub fn get_chunk(&self, pos: (i32, i32, i32)) -> Option<&Chunk> {
+        self.chunks.get(&pos)
+    }
+
+    pub fn get_chunk_mut(&mut self, pos: (i32, i32, i32)) -> Option<&mut Chunk> {
         self.chunks.get_mut(&pos)
     }
 
@@ -96,6 +100,79 @@ impl ChunkManager {
     pub fn take_dirty_chunks(&mut self) -> Vec<(i32, i32, i32)> {
         std::mem::take(&mut self.dirty_chunks)
     }
+
+    pub fn get_block_global(&self, x: i32, y: i32, z: i32) -> Option<Block> {
+        
+        let local_block_pos = LocalBlockPos::from_global(x, y, z);
+
+        // Get the chunk (if it exists)
+        let chunk = match self.get_chunk((local_block_pos.chunk_x, local_block_pos.chunk_y, local_block_pos.chunk_z)) {
+            Some(c) => c,
+            None => {
+                return None;
+            } // Or whatever represents empty space
+        };
+
+        // Get the block within the chunk
+        Some(chunk.get_lin(local_block_pos.block_i))
+    }
+
+    pub fn set_block_global(&mut self, x: i32, y: i32, z: i32, block: Block) {
+
+        let local_block_pos = LocalBlockPos::from_global(x, y, z);
+
+        let chunk = match self.get_chunk_mut((local_block_pos.chunk_x, local_block_pos.chunk_y, local_block_pos.chunk_z)) {
+            Some(c) => c,
+            None => {
+                return;
+            } // Or whatever represents empty space
+        };
+
+        chunk.set_block(local_block_pos.block_i, block);
+        self.block_updated(local_block_pos);
+    }
+
+    fn block_updated(&mut self, block_pos: LocalBlockPos) {
+        self.dirty_chunks.push((block_pos.chunk_x,block_pos.chunk_y,block_pos.chunk_z));
+    }
+}
+
+pub struct LocalBlockPos {
+    chunk_x: i32,
+    chunk_y: i32,
+    chunk_z: i32,
+
+    local_x: i32,
+    local_y: i32,
+    local_z: i32,
+
+    block_i: usize,
+}
+impl LocalBlockPos {
+    pub fn from_global(x: i32, y: i32, z: i32) -> Self {
+
+        const CHUNK_SIZE: i32 = 16;
+
+        // Compute which chunk this block belongs to
+        let chunk_x = x.div_euclid(CHUNK_SIZE);
+        let chunk_y = y.div_euclid(CHUNK_SIZE);
+        let chunk_z = z.div_euclid(CHUNK_SIZE);
+
+        // Compute the local block coordinates within that chunk
+        let local_x = x.rem_euclid(CHUNK_SIZE);
+        let local_y = y.rem_euclid(CHUNK_SIZE);
+        let local_z = z.rem_euclid(CHUNK_SIZE);
+
+        return Self {
+            chunk_x,
+            chunk_y,
+            chunk_z,
+            local_x,
+            local_y,
+            local_z,
+            block_i: Chunk::linearize(local_x as usize, local_y as usize, local_z as usize),
+        };
+    }
 }
 
 pub struct ChunkWithNeighbours<'a> {
@@ -120,8 +197,7 @@ impl<'a> ChunkWithNeighbours<'a> {
         }
         return Block::Empty;
         // ✅ Determine which neighbour to use
-        let (nx, ny, nz, chunk_opt): (usize, usize, usize, Option<ChunkData>) = 
-        if x < 0 {
+        let (nx, ny, nz, chunk_opt): (usize, usize, usize, Option<ChunkData>) = if x < 0 {
             ((x + (Chunk::X as i32)) as usize, y as usize, z as usize, self.neighbours.neg_x)
         } else if x >= (Chunk::X as i32) {
             ((x - (Chunk::X as i32)) as usize, y as usize, z as usize, self.neighbours.pos_x)

@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use cgmath::prelude::*;
+use cgmath::{ Vector3, prelude::* };
 use wgpu::util::DeviceExt;
 use winit::{
     application::ApplicationHandler,
@@ -15,11 +15,12 @@ use std::time::{ Instant, Duration };
 use crate::{
     block::{ BLOCK_REGISTRY, Block, BlockData },
     camera::{ Camera, FpsCamera, FpsCameraController, Projection },
-    chunk::{ Chunk },
+    chunk::{ Chunk, Side },
     chunk_manager::ChunkManager,
     fps::FpsCounter,
+    player::{ Player, input_handler },
     render::{ MeshData, RenderState },
-    world_generator::{ WorldGenerator },
+    world_generator::WorldGenerator,
 };
 
 mod texture;
@@ -30,6 +31,7 @@ mod camera;
 mod fps;
 mod chunk_manager;
 mod world_generator;
+mod player;
 
 // color: [0.5, 0.0, 0.5],
 
@@ -143,13 +145,27 @@ struct World {
     chunk_manager: ChunkManager,
 }
 
+impl World {
+    fn place_block(&mut self, pos: (i32, i32, i32), block: Block) {
+        let (x, y, z) = pos;
+        self.chunk_manager.set_block_global(x, y, z, block);
+    }
+
+    fn remove_block(&mut self, pos: (i32, i32, i32)) {
+        let (x, y, z) = pos;
+        self.chunk_manager.set_block_global(x, y, z, Block::Empty);
+
+    }
+}
+
 pub struct State {
     render_state: RenderState,
     window: Arc<Window>,
 
-    camera: FpsCamera,
+    player: Player,
+    //camera: FpsCamera,
     projection: Projection,
-    camera_controller: FpsCameraController,
+    //camera_controller: FpsCameraController,
 
     debugging: bool,
     background_colour: wgpu::Color,
@@ -197,17 +213,6 @@ impl State {
             znear: 0.1,
             zfar: 100.0,
         };*/
-        let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
-        let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
-        let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
-
-        //let camera_controller = CameraController::new(0.08);
-        let background_colour = wgpu::Color {
-            r: 0.1,
-            g: 0.2,
-            b: 0.3,
-            a: 1.0,
-        };
 
         let world_generator = WorldGenerator::new(123);
 
@@ -218,7 +223,7 @@ impl State {
         for x in -half_gen_size..half_gen_size {
             for y in -half_gen_size..half_gen_size {
                 for z in -half_gen_size..half_gen_size {
-                    chunk_manager.load_chunk((x,y, z));
+                    chunk_manager.load_chunk((x, y, z));
                 }
             }
         }
@@ -235,15 +240,28 @@ impl State {
             chunk_manager,
         };
 
-        match RenderState::new(&window, &camera, &projection).await {
+        let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
+        let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
+        let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
+        let player = Player::new(camera, camera_controller);
+
+        //let camera_controller = CameraController::new(0.08);
+        let background_colour = wgpu::Color {
+            r: 0.1,
+            g: 0.2,
+            b: 0.3,
+            a: 1.0,
+        };
+
+        match RenderState::new(&window, &player.camera, &projection).await {
             Ok(render_state) =>
                 Ok(Self {
                     render_state,
                     window,
-
-                    camera,
+                    player,
+                    //camera,
                     projection,
-                    camera_controller,
+                    //camera_controller,
 
                     debugging: false,
                     background_colour,
@@ -302,18 +320,23 @@ impl State {
                 self.toggle_debug();
             }
             _ => {
-                self.camera_controller.handle_key(code, is_pressed);
+                self.player.handle_key(&mut self.world, code, is_pressed);
             }
         }
     }
 
     fn handle_mouse_moved(&mut self, mouse_dx: f64, mouse_dy: f64) {
-        self.camera_controller.handle_mouse(mouse_dx, mouse_dy);
+        self.player.handle_mouse_movement(&mut self.world, mouse_dx, mouse_dy);
+    }
+    fn handle_mouse_key(&mut self, event_loop: &ActiveEventLoop, key_state: ElementState, button: MouseButton) {
+        self.player.handle_mouse_key(&mut self.world, button, key_state);
     }
 
     fn update(&mut self, dt: Duration) {
-        self.camera_controller.update_camera(&mut self.camera, dt);
-        self.render_state.camera_uniform.update_view_proj(&self.camera, &self.projection);
+        //self.camera_controller.update_camera(&mut self.camera, dt);
+        self.player.update(dt);
+
+        self.render_state.camera_uniform.update_view_proj(&self.player.camera, &self.projection);
         self.render_state.queue.write_buffer(
             &self.render_state.camera_buffer,
             0,
@@ -330,7 +353,7 @@ impl State {
         println!("Debugging toggled: {}", self.debugging);
 
         println!("Chunks loaded: {}", self.world.chunk_manager.loaded_chunk_count());
-        println!("Chunks meshed: {}", self.render_state.get_meshed_chunks_count() );//world.chunk_manager.meshed_chunk_count());
+        println!("Chunks meshed: {}", self.render_state.get_meshed_chunks_count()); //world.chunk_manager.meshed_chunk_count());
         println!("Chunks meshed: {}", self.render_state.get_vertex_count());
     }
 }
@@ -372,7 +395,6 @@ impl ApplicationHandler<State> for App {
                 return;
             }
         };
-
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => state.resize(size.width, size.height),
@@ -399,6 +421,8 @@ impl ApplicationHandler<State> for App {
                 event: KeyEvent { physical_key: PhysicalKey::Code(code), state: key_state, .. },
                 ..
             } => state.handle_key(event_loop, code, key_state.is_pressed()),
+            WindowEvent::MouseInput { device_id, state: mouse_state, button } =>
+                state.handle_mouse_key(event_loop, mouse_state, button),
             //WindowEvent::CursorMoved { device_id, position } => state.handle_mouse_moved(position),
 
             _ => {}

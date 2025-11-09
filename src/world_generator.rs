@@ -34,6 +34,11 @@ impl WorldGenerator {
 
                     let i = Chunk::linearize(x, y, z);
 
+                    /*if(x == 3 && z == 3) {
+                        chunk.data.blocks[i] = Block::Empty;
+                        continue;
+                    }*/
+
                     // Fill based on world height
                     if (wy as i32) == height {
                         chunk.data.blocks[i] = Block::grass();

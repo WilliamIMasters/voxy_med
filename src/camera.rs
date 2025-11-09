@@ -1,6 +1,7 @@
 use std::{f32::consts::FRAC_PI_2, time::Duration};
 
 use cgmath::{InnerSpace, Matrix4, Point3, Rad, Vector3, perspective};
+use glam::Vec3;
 use winit::{event::ElementState, keyboard::KeyCode};
 
 pub struct Camera {
@@ -30,6 +31,7 @@ impl Camera {
     }
 }
 
+#[derive(Debug)]
 pub struct FpsCamera {
     pub position: Point3<f32>,
     yaw: Rad<f32>,
@@ -51,6 +53,12 @@ impl FpsCamera {
             yaw: yaw.into(),
             pitch: pitch.into(),
         }
+    }
+
+    pub fn forward(&self) -> Vec3 {
+        let (sin_pitch, cos_pitch) = self.pitch.0.sin_cos();
+        let (sin_yaw, cos_yaw) = self.yaw.0.sin_cos();
+        Vec3::new(cos_pitch * cos_yaw, sin_pitch, cos_pitch * sin_yaw).normalize()
     }
 
     pub fn calc_matrix(&self) -> Matrix4<f32> {
@@ -113,7 +121,7 @@ pub struct FpsCameraController {
     speed: f32,
     sprint_speed: f32,
     sensitivity: f32,
-    is_sprinting: bool
+    is_sprinting: bool, 
 }
 
 impl FpsCameraController {
@@ -131,7 +139,7 @@ impl FpsCameraController {
             speed,
             sprint_speed: speed*2.0,
             sensitivity,
-            is_sprinting: false
+            is_sprinting: false,
         }
     }
 
@@ -170,11 +178,12 @@ impl FpsCameraController {
         }
     }
 
-    pub fn handle_mouse(&mut self, mouse_dx: f64, mouse_dy: f64) {
+    pub fn handle_mouse_movement(&mut self, mouse_dx: f64, mouse_dy: f64) {
         self.rotate_horizontal = mouse_dx as f32;
         self.rotate_vertical = mouse_dy as f32;
     }
 
+    
     /*pub fn handle_mouse_scroll(&mut self, delta: &MouseScrollDelta) {
         self.scroll = -match delta {
             // I'm assuming a line is about 100 pixels
@@ -230,7 +239,6 @@ impl FpsCameraController {
         }
     }
 }
- 
 
 
 #[repr(C)]

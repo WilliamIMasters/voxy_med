@@ -1,5 +1,7 @@
 use std::fmt;
 
+use glam::Vec3;
+
 use crate::{
     block::{ BLOCK_REGISTRY, Block, BlockData, BlockVisability },
     chunk_manager::{ ChunkManager, ChunkWithNeighbours, NeighbourChunks },
@@ -67,6 +69,9 @@ impl Chunk {
     pub fn get(&self, x: usize, y: usize, z: usize) -> Block {
         return self.data.blocks[Self::linearize(x, y, z)];
     }
+    pub fn get_lin(&self, i: usize) -> Block {
+        return self.data.blocks[i];
+    }
 
     pub fn generate_data(&mut self) {
         match (self.pos.0 + self.pos.1 + self.pos.2) % 3 {
@@ -81,6 +86,11 @@ impl Chunk {
     pub fn clone_data(&self) -> ChunkData {
         ChunkData { blocks: self.data.blocks.clone() }
     }
+
+    pub fn set_block(&mut self, i: usize, block: Block) {
+        self.data.blocks[i] = block;
+    }
+
 }
 
 impl Chunk {
@@ -336,6 +346,31 @@ pub struct Side {
 }
 
 impl Side {
+
+    pub fn from_direction(dir: Vec3) -> Self {
+        let abs = dir.abs();
+
+        if abs.x > abs.y && abs.x > abs.z {
+            // X-axis dominant
+            Self {
+                axis: Axis::X,
+                positive: dir.x > 0.0,
+            }
+        } else if abs.y > abs.z {
+            // Y-axis dominant
+            Self {
+                axis: Axis::Y,
+                positive: dir.y > 0.0,
+            }
+        } else {
+            // Z-axis dominant
+            Self {
+                axis: Axis::Z,
+                positive: dir.z > 0.0,
+            }
+        }
+    }
+
     pub fn new(axis: Axis, positive: bool) -> Self {
         Self { axis, positive }
     }
