@@ -134,6 +134,8 @@ impl ChunkManager {
 
     fn block_updated(&mut self, block_pos: LocalBlockPos) {
         self.dirty_chunks.push((block_pos.chunk_x,block_pos.chunk_y,block_pos.chunk_z));
+
+        // TODO if x y z == 0 or 15 -> update neigboring chunk
     }
 }
 

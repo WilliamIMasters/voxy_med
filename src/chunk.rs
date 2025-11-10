@@ -371,6 +371,18 @@ impl Side {
         }
     }
 
+    pub fn to_vec3(&self) -> Vec3 {
+        match (&self.axis, self.positive) {
+            (Axis::X, true) => Vec3::new(1.0, 0.0, 0.0),
+            (Axis::X, false) => Vec3::new(-1.0, 0.0, 0.0),
+            (Axis::Y, true) => Vec3::new(0.0, 1.0, 0.0),
+            (Axis::Y, false) => Vec3::new(0.0, -1.0, 0.0),
+            (Axis::Z, true) => Vec3::new(0.0, 0.0, 1.0),
+            (Axis::Z, false) => Vec3::new(0.0, 0.0, -1.0),
+        }
+    }
+
+
     pub fn new(axis: Axis, positive: bool) -> Self {
         Self { axis, positive }
     }

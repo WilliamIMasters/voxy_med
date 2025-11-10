@@ -1,8 +1,8 @@
-use std::{f32::consts::FRAC_PI_2, time::Duration};
+use std::{ f32::consts::FRAC_PI_2, time::Duration };
 
-use cgmath::{InnerSpace, Matrix4, Point3, Rad, Vector3, perspective};
+use cgmath::{ InnerSpace, Matrix4, Point3, Rad, Vector3, perspective };
 use glam::Vec3;
-use winit::{event::ElementState, keyboard::KeyCode};
+use winit::{ event::ElementState, keyboard::KeyCode };
 
 pub struct Camera {
     pub eye: cgmath::Point3<f32>,
@@ -33,21 +33,13 @@ impl Camera {
 
 #[derive(Debug)]
 pub struct FpsCamera {
-    pub position: Point3<f32>,
-    yaw: Rad<f32>,
-    pitch: Rad<f32>,
+    pub position: Vec3,
+    pub yaw: Rad<f32>,
+    pub pitch: Rad<f32>,
 }
 
 impl FpsCamera {
-    pub fn new<
-        V: Into<Point3<f32>>,
-        Y: Into<Rad<f32>>,
-        P: Into<Rad<f32>>,
-    >(
-        position: V,
-        yaw: Y,
-        pitch: P,
-    ) -> Self {
+    pub fn new<V: Into<Vec3>, Y: Into<Rad<f32>>, P: Into<Rad<f32>>>(position: V, yaw: Y, pitch: P) -> Self {
         Self {
             position: position.into(),
             yaw: yaw.into(),
@@ -58,8 +50,42 @@ impl FpsCamera {
     pub fn forward(&self) -> Vec3 {
         let (sin_pitch, cos_pitch) = self.pitch.0.sin_cos();
         let (sin_yaw, cos_yaw) = self.yaw.0.sin_cos();
-        Vec3::new(cos_pitch * cos_yaw, sin_pitch, cos_pitch * sin_yaw).normalize()
+        Vec3::new(cos_pitch * sin_yaw, sin_pitch, -cos_pitch * cos_yaw).normalize()
     }
+
+    // Returns the right direction vector (+X when yaw = 0)
+    pub fn right(&self) -> Vec3 {
+        let (sin_yaw, cos_yaw) = self.yaw.0.sin_cos();
+        Vec3::new(cos_yaw, 0.0, sin_yaw).normalize()
+    }
+
+    // Returns the up vector (always +Y in this case, since we’re not rolling)
+    pub fn up(&self) -> Vec3 {
+        Vec3::Y
+    }
+
+    pub fn calc_matrix(&self) -> Matrix4<f32> {
+        let (sin_pitch, cos_pitch) = self.pitch.0.sin_cos();
+        let (sin_yaw, cos_yaw) = self.yaw.0.sin_cos();
+
+        let pos = Point3::new(self.position.x, self.position.y, self.position.z);
+        Matrix4::look_to_rh(
+            pos,
+            Vector3::new(cos_pitch * sin_yaw, sin_pitch, -cos_pitch * cos_yaw).normalize(),
+            Vector3::unit_y()
+        )
+    }
+
+    /*pub fn forward(&self) -> Vec3 {
+        let (sin_pitch, cos_pitch) = self.pitch.0.sin_cos();
+        let (sin_yaw, cos_yaw) = self.yaw.0.sin_cos();
+        Vec3::new(cos_pitch * sin_yaw, sin_pitch, -cos_pitch * cos_yaw).normalize()
+    }
+    // pub fn forward(&self) -> Vec3 {
+    //     let (sin_pitch, cos_pitch) = self.pitch.0.sin_cos();
+    //     let (sin_yaw, cos_yaw) = self.yaw.0.sin_cos();
+    //     Vec3::new(cos_pitch * cos_yaw, sin_pitch, cos_pitch * sin_yaw).normalize()
+    // }
 
     pub fn calc_matrix(&self) -> Matrix4<f32> {
         let (sin_pitch, cos_pitch) = self.pitch.0.sin_cos();
@@ -67,14 +93,10 @@ impl FpsCamera {
 
         Matrix4::look_to_rh(
             self.position,
-            Vector3::new(
-                cos_pitch * cos_yaw,
-                sin_pitch,
-                cos_pitch * sin_yaw
-            ).normalize(),
-            Vector3::unit_y(),
+            Vector3::new(cos_pitch * cos_yaw, sin_pitch, cos_pitch * sin_yaw).normalize(),
+            Vector3::unit_y()
         )
-    }
+    }*/
 }
 pub struct Projection {
     aspect: f32,
@@ -84,15 +106,9 @@ pub struct Projection {
 }
 
 impl Projection {
-    pub fn new<F: Into<Rad<f32>>>(
-        width: u32,
-        height: u32,
-        fovy: F,
-        znear: f32,
-        zfar: f32,
-    ) -> Self {
+    pub fn new<F: Into<Rad<f32>>>(width: u32, height: u32, fovy: F, znear: f32, zfar: f32) -> Self {
         Self {
-            aspect: width as f32 / height as f32,
+            aspect: (width as f32) / (height as f32),
             fovy: fovy.into(),
             znear,
             zfar,
@@ -100,7 +116,7 @@ impl Projection {
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
-        self.aspect = width as f32 / height as f32;
+        self.aspect = (width as f32) / (height as f32);
     }
 
     pub fn calc_matrix(&self) -> Matrix4<f32> {
@@ -121,7 +137,7 @@ pub struct FpsCameraController {
     speed: f32,
     sprint_speed: f32,
     sensitivity: f32,
-    is_sprinting: bool, 
+    is_sprinting: bool,
 }
 
 impl FpsCameraController {
@@ -137,13 +153,13 @@ impl FpsCameraController {
             rotate_vertical: 0.0,
             scroll: 0.0,
             speed,
-            sprint_speed: speed*2.0,
+            sprint_speed: speed * 2.0,
             sensitivity,
             is_sprinting: false,
         }
     }
 
-    pub fn handle_key(&mut self, key: KeyCode, is_pressed: bool) -> bool{
+    pub fn handle_key(&mut self, key: KeyCode, is_pressed: bool) -> bool {
         let amount = if is_pressed { 1.0 } else { 0.0 };
         match key {
             KeyCode::KeyW => {
@@ -183,7 +199,6 @@ impl FpsCameraController {
         self.rotate_vertical = mouse_dy as f32;
     }
 
-    
     /*pub fn handle_mouse_scroll(&mut self, delta: &MouseScrollDelta) {
         self.scroll = -match delta {
             // I'm assuming a line is about 100 pixels
@@ -196,50 +211,34 @@ impl FpsCameraController {
     }*/
 
     pub fn update_camera(&mut self, camera: &mut FpsCamera, dt: Duration) {
-        let dt = dt.as_secs_f32();
+    let dt = dt.as_secs_f32();
+    let speed = if self.is_sprinting { self.sprint_speed } else { self.speed };
 
-        // Move forward/backward and left/right
-        let (yaw_sin, yaw_cos) = camera.yaw.0.sin_cos();
-        let forward = Vector3::new(yaw_cos, 0.0, yaw_sin).normalize();
-        let right = Vector3::new(-yaw_sin, 0.0, yaw_cos).normalize();
+    // Movement directions
+    let forward = camera.forward();
+    let right = camera.right();
+    let up = camera.up();
 
-        let speed =  if !self.is_sprinting { self.speed} else {self.sprint_speed};
+    // Movement
+    camera.position += forward * (self.amount_forward - self.amount_backward) * speed * dt;
+    camera.position += right * (self.amount_right - self.amount_left) * speed * dt;
+    camera.position += up * (self.amount_up - self.amount_down) * speed * dt;
 
-        camera.position += forward * (self.amount_forward - self.amount_backward) * speed * dt;
-        camera.position += right * (self.amount_right - self.amount_left) * speed * dt;
+    // Scroll movement (optional zoom/fly)
+    camera.position += forward * self.scroll * speed * self.sensitivity * dt;
+    self.scroll = 0.0;
 
-        // Move in/out (aka. "zoom")
-        // Note: this isn't an actual zoom. The camera's position
-        // changes when zooming. I've added this to make it easier
-        // to get closer to an object you want to focus on.
-        let (pitch_sin, pitch_cos) = camera.pitch.0.sin_cos();
-        let scrollward = Vector3::new(pitch_cos * yaw_cos, pitch_sin, pitch_cos * yaw_sin).normalize();
-        camera.position += scrollward * self.scroll * speed * self.sensitivity * dt;
-        self.scroll = 0.0;
+    // Rotation
+    camera.yaw += Rad(self.rotate_horizontal) * self.sensitivity * dt;
+    camera.pitch += Rad(-self.rotate_vertical) * self.sensitivity * dt;
 
-        // Move up/down. Since we don't use roll, we can just
-        // modify the y coordinate directly.
-        camera.position.y += (self.amount_up - self.amount_down) * speed * dt;
+    self.rotate_horizontal = 0.0;
+    self.rotate_vertical = 0.0;
 
-        // Rotate
-        camera.yaw += Rad(self.rotate_horizontal) * self.sensitivity * dt;
-        camera.pitch += Rad(-self.rotate_vertical) * self.sensitivity * dt;
-
-        // If process_mouse isn't called every frame, these values
-        // will not get set to zero, and the camera will rotate
-        // when moving in a non-cardinal direction.
-        self.rotate_horizontal = 0.0;
-        self.rotate_vertical = 0.0;
-
-        // Keep the camera's angle from going too high/low.
-        if camera.pitch < -Rad(SAFE_FRAC_PI_2) {
-            camera.pitch = -Rad(SAFE_FRAC_PI_2);
-        } else if camera.pitch > Rad(SAFE_FRAC_PI_2) {
-            camera.pitch = Rad(SAFE_FRAC_PI_2);
-        }
-    }
+    // Clamp pitch
+    camera.pitch.0 = camera.pitch.0.clamp(-SAFE_FRAC_PI_2, SAFE_FRAC_PI_2);
 }
-
+}
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -258,7 +257,8 @@ impl CameraUniform {
     }
 
     pub fn update_view_proj(&mut self, camera: &FpsCamera, projection: &Projection) {
-        self.view_position = camera.position.to_homogeneous().into();
+        let cam_pos = Point3::new(camera.position.x,camera.position.y,camera.position.z);
+        self.view_position = cam_pos.to_homogeneous().into();
         self.view_proj = (projection.calc_matrix() * camera.calc_matrix()).into();
     }
 }

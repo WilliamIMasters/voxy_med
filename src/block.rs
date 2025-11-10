@@ -101,7 +101,7 @@ pub static BLOCK_REGISTRY: &[BlockData] = &[
     BlockData { name: "Grass", base_colour: [0.54, 0.69, 0.38],sprite_index: [0,1,2] },
     BlockData { name: "Dirt", base_colour: [0.65, 0.48, 0.36],sprite_index: [1,1,1]  },
     BlockData { name: "Stone", base_colour: [0.72, 0.71, 0.73],sprite_index: [3,3,3]  },
-    BlockData { name: "Birch Log", base_colour: [0.95, 0.94, 0.90],sprite_index: [4,4,5]  },
+    BlockData { name: "Birch Log", base_colour: [0.95, 0.94, 0.90],sprite_index: [5,5,4]  },
     BlockData { name: "Birch Leaves", base_colour: [0.54, 0.69, 0.38],sprite_index: [6,6,6]  },
     BlockData { name: "Lead Glass", base_colour: [1.0, 1.0, 1.0],sprite_index: [7,7,7]  },
 ];
