@@ -1,6 +1,6 @@
 use std::fmt;
 
-use glam::Vec3;
+use glam::{IVec3, Vec3};
 
 use crate::{
     block::{ BLOCK_REGISTRY, Block, BlockData, BlockVisability },
@@ -371,14 +371,14 @@ impl Side {
         }
     }
 
-    pub fn to_vec3(&self) -> Vec3 {
+    pub fn to_vec3(&self) -> IVec3 {
         match (&self.axis, self.positive) {
-            (Axis::X, true) => Vec3::new(1.0, 0.0, 0.0),
-            (Axis::X, false) => Vec3::new(-1.0, 0.0, 0.0),
-            (Axis::Y, true) => Vec3::new(0.0, 1.0, 0.0),
-            (Axis::Y, false) => Vec3::new(0.0, -1.0, 0.0),
-            (Axis::Z, true) => Vec3::new(0.0, 0.0, 1.0),
-            (Axis::Z, false) => Vec3::new(0.0, 0.0, -1.0),
+            (Axis::X, true) => IVec3::new(1, 0, 0),
+            (Axis::X, false) => IVec3::new(-1, 0, 0),
+            (Axis::Y, true) => IVec3::new(0, 1, 0),
+            (Axis::Y, false) => IVec3::new(0, -1, 0),
+            (Axis::Z, true) => IVec3::new(0, 0, 1),
+            (Axis::Z, false) => IVec3::new(0, 0, -1),
         }
     }
 
