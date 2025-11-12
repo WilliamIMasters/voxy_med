@@ -17,7 +17,9 @@ use crate::{
     camera::{ Camera, FpsCamera, FpsCameraController, Projection },
     chunk::{ Chunk, Side },
     chunk_manager::ChunkManager,
+    debug::{DebugData, DebugOptions, ToDebugString},
     fps::FpsCounter,
+    gui::EguiRenderer,
     player::{ Player, input_handler },
     render::{ MeshData, RenderState },
     world_generator::WorldGenerator,
@@ -32,6 +34,8 @@ mod fps;
 mod chunk_manager;
 mod world_generator;
 mod player;
+mod gui;
+mod debug;
 
 // color: [0.5, 0.0, 0.5],
 
@@ -154,7 +158,6 @@ impl World {
     fn remove_block(&mut self, pos: (i32, i32, i32)) {
         let (x, y, z) = pos;
         self.chunk_manager.set_block_global(x, y, z, Block::Empty);
-
     }
 }
 
@@ -167,7 +170,7 @@ pub struct State {
     projection: Projection,
     //camera_controller: FpsCameraController,
 
-    debugging: bool,
+    debug_options: debug::DebugOptions,
     background_colour: wgpu::Color,
 
     world: World,
@@ -179,6 +182,8 @@ impl State {
     // We don't need this to be async right now,
     // but we will in the next tutorial
     async fn new(window: Arc<Window>) -> anyhow::Result<State> {
+        window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
+        window.set_cursor_visible(false);
         let size = window.inner_size();
 
         /*let mut chunk = Chunk::default();
@@ -253,8 +258,10 @@ impl State {
             a: 1.0,
         };
 
+        let debug = DebugOptions::default();
+
         match RenderState::new(&window, &player.camera, &projection).await {
-            Ok(render_state) =>
+            Ok(render_state) => {
                 Ok(Self {
                     render_state,
                     window,
@@ -263,11 +270,12 @@ impl State {
                     projection,
                     //camera_controller,
 
-                    debugging: false,
+                    debug_options: debug,
                     background_colour,
                     world,
                     //chunk,
-                }),
+                })
+            }
             Err(_) => todo!(),
         }
     }
@@ -310,7 +318,7 @@ impl State {
 
         self.window.request_redraw();
 
-        self.render_state.render(self.debugging)
+        self.render_state.render(&mut self.debug_options, &self.window)
     }
 
     fn handle_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode, is_pressed: bool) {
@@ -326,15 +334,23 @@ impl State {
     }
 
     fn handle_mouse_moved(&mut self, mouse_dx: f64, mouse_dy: f64) {
+        if(self.debug_options.debug_enabled){ return;}
         self.player.handle_mouse_movement(&mut self.world, mouse_dx, mouse_dy);
     }
     fn handle_mouse_key(&mut self, event_loop: &ActiveEventLoop, key_state: ElementState, button: MouseButton) {
+        if(self.debug_options.debug_enabled){ return;}
         self.player.handle_mouse_key(&mut self.world, button, key_state);
     }
 
     fn update(&mut self, dt: Duration) {
         //self.camera_controller.update_camera(&mut self.camera, dt);
         self.player.update(dt);
+        
+        if self.debug_options.debug_enabled {
+            self.debug_options.update_data(DebugData::PlayerPos, self.player.camera.position.to_debug_string());
+            self.debug_options.update_data(DebugData::LoadedChunks, self.world.chunk_manager.loaded_chunk_count().to_string());
+        }
+
 
         self.render_state.camera_uniform.update_view_proj(&self.player.camera, &self.projection);
         self.render_state.queue.write_buffer(
@@ -349,12 +365,22 @@ impl State {
     }
 
     fn toggle_debug(&mut self) {
-        self.debugging = !self.debugging;
-        println!("Debugging toggled: {}", self.debugging);
+        self.debug_options.debug_enabled = !self.debug_options.debug_enabled;
+
+        if !self.debug_options.debug_enabled {
+            let _ = self.window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
+            self.window.set_cursor_visible(false);
+        } else {
+            let _ = self.window.set_cursor_grab(winit::window::CursorGrabMode::None);
+            self.window.set_cursor_visible(true);
+
+        }
+
+        println!("Debugging toggled: {}", self.debug_options.debug_enabled);
 
         println!("Chunks loaded: {}", self.world.chunk_manager.loaded_chunk_count());
         println!("Chunks meshed: {}", self.render_state.get_meshed_chunks_count()); //world.chunk_manager.meshed_chunk_count());
-        println!("Chunks meshed: {}", self.render_state.get_vertex_count());
+        println!("Vertex count: {}", self.render_state.get_vertex_count());
     }
 }
 
@@ -378,8 +404,8 @@ impl ApplicationHandler<State> for App {
         let mut window_attributes = Window::default_attributes();
 
         let window = Arc::new(event_loop.create_window(window_attributes).unwrap());
-        window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
-        window.set_cursor_visible(false);
+        //window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
+        //window.set_cursor_visible(false);
         self.state = Some(pollster::block_on(State::new(window)).unwrap());
     }
 
@@ -427,7 +453,10 @@ impl ApplicationHandler<State> for App {
 
             _ => {}
         }
+        
+        state.render_state.gui.handle_input(&mut state.window, &event);
         self.fps.update();
+        state.debug_options.update_data(DebugData::Fps, self.fps.current_fps().to_debug_string());
         if self.fps.should_update_window_title() {
             if let Some(state) = &self.state {
                 state.change_window_title(format!("WGPU App - FPS: {:.1}", self.fps.current_fps()));

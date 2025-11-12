@@ -1,13 +1,12 @@
 use std::{ collections::HashMap, iter, sync::Arc };
 
+use egui_wgpu::ScreenDescriptor;
+use glam::Vec3;
 use wgpu::{ util::DeviceExt, Buffer, Color };
 use winit::window::Window;
 
 use crate::{
-    camera::{ CameraUniform, FpsCamera, Projection },
-    chunk::{ Chunk, QuadGroups },
-    chunk_manager::{ChunkWithNeighbours, NeighbourChunks},
-    texture,
+    camera::{ CameraUniform, FpsCamera, Projection }, chunk::{ Chunk, QuadGroups }, chunk_manager::{ ChunkWithNeighbours, NeighbourChunks }, debug::{DebugData, DebugOptions}, gui::{Debug_Gui, EguiRenderer}, texture
 };
 
 pub struct RenderState {
@@ -35,6 +34,8 @@ pub struct RenderState {
     pub camera_bind_group: wgpu::BindGroup,
 
     pub chunk_meshes: HashMap<(i32, i32, i32), ChunkMesh>,
+
+    pub gui: EguiRenderer,
 }
 
 impl RenderState {
@@ -100,7 +101,9 @@ impl RenderState {
         });
 
         let diffuse_bytes = include_bytes!("../assets/block_sprites_1.png");
-        let diffuse_texture = texture::Texture::from_bytes(&device, &queue, diffuse_bytes, "block_sprites_1.png").unwrap(); // CHANGED!
+        let diffuse_texture = texture::Texture
+            ::from_bytes(&device, &queue, diffuse_bytes, "block_sprites_1.png")
+            .unwrap(); // CHANGED!
 
         let texture_bind_group_layout = device.create_bind_group_layout(
             &(wgpu::BindGroupLayoutDescriptor {
@@ -411,6 +414,14 @@ impl RenderState {
 
         let chunk_meshes = [].into();
 
+        let mut gui = EguiRenderer::new(
+            &device, // wgpu Device
+            config.format, // TextureFormat
+            None, // this can be None
+            1, // samples
+            &window // winit Window
+        );
+
         Ok(RenderState {
             surface,
             device,
@@ -439,10 +450,11 @@ impl RenderState {
             camera_bind_group,
 
             chunk_meshes,
+            gui,
         })
     }
 
-    pub fn render(&mut self, debugging: bool) -> Result<(), wgpu::SurfaceError> {
+    pub fn render(&mut self, debug_options: &mut DebugOptions, window: &Window) -> Result<(), wgpu::SurfaceError> {
         if !self.is_surface_configured {
             return Ok(());
         }
@@ -485,7 +497,7 @@ impl RenderState {
                 })
             );
 
-            if !debugging {
+            if !debug_options.show_wire_frames() {
                 render_pass.set_pipeline(&self.render_pipeline);
             } else {
                 render_pass.set_pipeline(&self.debug_pipeline);
@@ -508,6 +520,20 @@ impl RenderState {
             //render_pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32); // 1.
             ////render_pass.draw_indexed(0..self.num_indices, 0, 0..self.instances.len() as _); // 2.
             //render_pass.draw_indexed(0..self.num_indices, 0, 0..1); // 2.
+        }
+
+        let screen_descriptor = ScreenDescriptor {
+            size_in_pixels: [self.config.width, self.config.height],
+            pixels_per_point: window.scale_factor() as f32,
+        };
+
+        if debug_options.debug_enabled {
+            
+            debug_options.update_data(DebugData::VertexCount, self.get_vertex_count().to_string());
+            debug_options.update_data(DebugData::MeshedChunks, self.get_meshed_chunks_count().to_string());
+            //debug_options.update_data(DebugData::MeshedChunks, self.get_vertex_count().to_string());
+
+            self.gui.draw(&self.device, &self.queue, &mut encoder, window, &view, screen_descriptor,  |ui| Debug_Gui(ui,debug_options),);
         }
 
         // submit will accept anything that implements IntoIter
@@ -538,7 +564,7 @@ impl RenderState {
             vertex_buffer,
             index_buffer,
             index_count: mesh.indices.len() as u32,
-            vertex_count: mesh.vertices.len() as u32
+            vertex_count: mesh.vertices.len() as u32,
         };
 
         self.chunk_meshes.insert(pos, chunk_mesh);
@@ -548,7 +574,12 @@ impl RenderState {
         self.chunk_meshes.len()
     }
     pub fn get_vertex_count(&self) -> usize {
-        self.chunk_meshes.values().map(|mc| mc.vertex_count).collect::<Vec<_>>().into_iter().sum::<u32>() as usize
+        self.chunk_meshes
+            .values()
+            .map(|mc| mc.vertex_count)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .sum::<u32>() as usize
     }
 }
 
@@ -612,7 +643,6 @@ impl MeshData {
                 .iter()
                 .enumerate()
                 .map(|(i, pos)| {
-
                     let position: [f32; 3] = [
                         pos[0] + chunk_offset[0],
                         pos[1] + chunk_offset[1],
@@ -624,8 +654,6 @@ impl MeshData {
                         2 => 0.8,
                         _ => 1.0,
                     };
-
-                    
 
                     Vertex {
                         position: position,
