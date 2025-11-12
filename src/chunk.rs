@@ -4,7 +4,7 @@ use glam::{IVec3, Vec3};
 
 use crate::{
     block::{ BLOCK_REGISTRY, Block, BlockData, BlockVisability },
-    chunk_manager::{ ChunkManager, ChunkWithNeighbours, NeighbourChunks },
+    chunk_manager::{ ChunkWithNeighbours, NeighbourChunks },
 };
 
 pub struct Chunk {

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::{ block::Block, chunk::{ Chunk, ChunkData }, render::MeshData, world_generator::{ self, WorldGenerator } };
+use crate::{ block::Block, chunk::{ Chunk, ChunkData }, render::MeshData, world_generator::WorldGenerator };
 
 pub struct ChunkManager {
     chunks: HashMap<(i32, i32, i32), Chunk>,
@@ -15,13 +15,6 @@ impl ChunkManager {
 
     pub fn loaded_chunk_count(&self) -> usize {
         self.chunks.len()
-    }
-
-    pub fn meshed_chunk_count(&self) -> usize {
-        self.chunks
-            .values()
-            .filter(|chunk| chunk.is_meshed())
-            .count()
     }
 
     pub fn get_chunk(&self, pos: (i32, i32, i32)) -> Option<&Chunk> {
@@ -102,7 +95,6 @@ impl ChunkManager {
     }
 
     pub fn get_block_global(&self, x: i32, y: i32, z: i32) -> Option<Block> {
-        
         let local_block_pos = LocalBlockPos::from_global(x, y, z);
 
         // Get the chunk (if it exists)
@@ -118,10 +110,11 @@ impl ChunkManager {
     }
 
     pub fn set_block_global(&mut self, x: i32, y: i32, z: i32, block: Block) {
-
         let local_block_pos = LocalBlockPos::from_global(x, y, z);
 
-        let chunk = match self.get_chunk_mut((local_block_pos.chunk_x, local_block_pos.chunk_y, local_block_pos.chunk_z)) {
+        let chunk = match
+            self.get_chunk_mut((local_block_pos.chunk_x, local_block_pos.chunk_y, local_block_pos.chunk_z))
+        {
             Some(c) => c,
             None => {
                 return;
@@ -133,7 +126,7 @@ impl ChunkManager {
     }
 
     fn block_updated(&mut self, block_pos: LocalBlockPos) {
-        self.dirty_chunks.push((block_pos.chunk_x,block_pos.chunk_y,block_pos.chunk_z));
+        self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z));
 
         // TODO if x y z == 0 or 15 -> update neigboring chunk
     }
@@ -152,7 +145,6 @@ pub struct LocalBlockPos {
 }
 impl LocalBlockPos {
     pub fn from_global(x: i32, y: i32, z: i32) -> Self {
-
         const CHUNK_SIZE: i32 = 16;
 
         // Compute which chunk this block belongs to

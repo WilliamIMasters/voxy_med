@@ -1,27 +1,20 @@
 use std::sync::Arc;
-use cgmath::{ Vector3, prelude::* };
-use wgpu::util::DeviceExt;
 use winit::{
     application::ApplicationHandler,
-    dpi::PhysicalPosition,
     event::*,
     event_loop::{ ActiveEventLoop, EventLoop },
     keyboard::{ KeyCode, PhysicalKey },
-    platform::windows::Color,
     window::Window,
 };
 use std::time::{ Instant, Duration };
 
 use crate::{
-    block::{ BLOCK_REGISTRY, Block, BlockData },
-    camera::{ Camera, FpsCamera, FpsCameraController, Projection },
-    chunk::{ Chunk, Side },
+    block:: Block ,
+    camera::Projection,
     chunk_manager::ChunkManager,
     debug::{DebugData, DebugOptions, ToDebugString},
-    fps::FpsCounter,
-    gui::EguiRenderer,
     player::{ Player, input_handler },
-    render::{ MeshData, RenderState },
+    render:: RenderState ,
     world_generator::WorldGenerator,
 };
 
@@ -36,114 +29,6 @@ mod world_generator;
 mod player;
 mod gui;
 mod debug;
-
-// color: [0.5, 0.0, 0.5],
-
-/*const TEST_VERTICES: &[Vertex] = &[
-    // Changed
-    Vertex {
-        position: [-0.0868241, 0.49240386, 0.0],
-        tex_coords: [0.4131759, 0.00759614],
-        color: [0.5, 0.0, 0.5],
-    }, // A
-    Vertex {
-        position: [-0.49513406, 0.06958647, 0.0],
-        tex_coords: [0.0048659444, 0.43041354],
-        color: [0.5, 0.0, 0.5],
-    }, // B
-    Vertex {
-        position: [-0.21918549, -0.44939706, 0.0],
-        tex_coords: [0.28081453, 0.949397],
-        color: [0.5, 0.0, 0.5],
-    }, // C
-    Vertex {
-        position: [0.35966998, -0.3473291, 0.0],
-        tex_coords: [0.85967, 0.84732914],
-        color: [0.5, 0.0, 0.5],
-    }, // D
-    Vertex {
-        position: [0.44147372, 0.2347359, 0.0],
-        tex_coords: [0.9414737, 0.2652641],
-        color: [0.5, 0.0, 0.5],
-    }, // E
-];
-
-const TEST_INDICES: &[u16] = &[0, 1, 4, 1, 2, 4, 2, 3, 4];*/
-
-// const NUM_INSTANCES_PER_ROW: u32 = 10;
-// const INSTANCE_DISPLACEMENT: cgmath::Vector3<f32> = cgmath::Vector3::new(
-//     (NUM_INSTANCES_PER_ROW as f32) * 0.5,
-//     0.0,
-//     (NUM_INSTANCES_PER_ROW as f32) * 0.5
-// );
-
-/*struct CameraController {
-    speed: f32,
-    is_forward_pressed: bool,
-    is_backward_pressed: bool,
-    is_left_pressed: bool,
-    is_right_pressed: bool,
-}
-
-impl CameraController {
-    fn new(speed: f32) -> Self {
-        Self {
-            speed,
-            is_forward_pressed: false,
-            is_backward_pressed: false,
-            is_left_pressed: false,
-            is_right_pressed: false,
-        }
-    }
-    fn handle_key(&mut self, key: KeyCode, is_pressed: bool) {
-        match key {
-            KeyCode::KeyW | KeyCode::ArrowUp => {
-                self.is_forward_pressed = is_pressed;
-            }
-            KeyCode::KeyA | KeyCode::ArrowLeft => {
-                self.is_left_pressed = is_pressed;
-            }
-            KeyCode::KeyS | KeyCode::ArrowDown => {
-                self.is_backward_pressed = is_pressed;
-            }
-            KeyCode::KeyD | KeyCode::ArrowRight => {
-                self.is_right_pressed = is_pressed;
-            }
-            _ => {}
-        }
-    }
-    fn update_camera(&self, camera: &mut Camera) {
-        use cgmath::InnerSpace;
-        let forward = camera.target - camera.eye;
-        let forward_norm = forward.normalize();
-        let forward_mag = forward.magnitude();
-
-        // Prevents glitching when the camera gets too close to the
-        // center of the scene.
-        if self.is_forward_pressed && forward_mag > self.speed {
-            camera.eye += forward_norm * self.speed;
-        }
-        if self.is_backward_pressed {
-            camera.eye -= forward_norm * self.speed;
-        }
-
-        let right = forward_norm.cross(camera.up);
-
-        // Redo radius calc in case the forward/backward is pressed.
-        let forward = camera.target - camera.eye;
-        let forward_mag = forward.magnitude();
-
-        if self.is_right_pressed {
-            // Rescale the distance between the target and the eye so
-            // that it doesn't change. The eye, therefore, still
-            // lies on the circle made by the target and eye.
-            camera.eye = camera.target - (forward + right * self.speed).normalize() * forward_mag;
-        }
-        if self.is_left_pressed {
-            camera.eye = camera.target - (forward - right * self.speed).normalize() * forward_mag;
-        }
-    }
-}*/
 
 struct World {
     chunk_manager: ChunkManager,
@@ -166,58 +51,19 @@ pub struct State {
     window: Arc<Window>,
 
     player: Player,
-    //camera: FpsCamera,
     projection: Projection,
-    //camera_controller: FpsCameraController,
 
     debug_options: debug::DebugOptions,
     background_colour: wgpu::Color,
 
     world: World,
-
-    //chunk: Chunk,
 }
 
 impl State {
-    // We don't need this to be async right now,
-    // but we will in the next tutorial
     async fn new(window: Arc<Window>) -> anyhow::Result<State> {
         window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
         window.set_cursor_visible(false);
         let size = window.inner_size();
-
-        /*let mut chunk = Chunk::default();
-        chunk.generate_data();
-
-        let result = chunk.get_mesh();
-
-        let mut verticies = Vec::new();
-        let mut indicies = Vec::new();
-
-        for face in result.iter() {
-            let block = face.block();
-            let block_data = face.block_data();
-
-            let face_indicies = face.indices(verticies.len() as u32);
-            indicies.extend_from_slice(&face_indicies);
-
-            let face_verticies = face.positions(1.0).map(|pos| Vertex {
-                position: pos,
-                color: block_data.base_colour,
-                tex_coords: [0.0, 0.0],
-            });
-            verticies.extend_from_slice(&face_verticies);
-        }*/
-
-        /*let camera = Camera {
-            eye: (0.0, 10.0, 2.0).into(),
-            target: (8.0, 8.0, 0.0).into(),
-            up: cgmath::Vector3::unit_y(),
-            aspect: (size.width as f32) / (size.height as f32),
-            fovy: 45.0,
-            znear: 0.1,
-            zfar: 100.0,
-        };*/
 
         let world_generator = WorldGenerator::new(123);
 
@@ -233,14 +79,6 @@ impl State {
             }
         }
 
-        /*chunk_manager.load_chunk((0, 0, 1));
-        chunk_manager.load_chunk((0, 0, -1));
-        chunk_manager.load_chunk((1, 0, 0));
-        chunk_manager.load_chunk((-1, 0, 0));
-        chunk_manager.load_chunk((1, 0, 1));
-        chunk_manager.load_chunk((1, 0, -1));
-        chunk_manager.load_chunk((-1, 0, 1));
-        chunk_manager.load_chunk((-1, 0, -1));*/
         let world = World {
             chunk_manager,
         };
@@ -250,7 +88,6 @@ impl State {
         let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
         let player = Player::new(camera, camera_controller);
 
-        //let camera_controller = CameraController::new(0.08);
         let background_colour = wgpu::Color {
             r: 0.1,
             g: 0.2,
@@ -265,22 +102,20 @@ impl State {
                 Ok(Self {
                     render_state,
                     window,
+
                     player,
-                    //camera,
                     projection,
-                    //camera_controller,
 
                     debug_options: debug,
                     background_colour,
                     world,
-                    //chunk,
                 })
             }
             Err(_) => todo!(),
         }
     }
 
-    pub fn resize(&mut self, width: u32, height: u32 /*, queue: &wgpu::Queue*/) {
+    pub fn resize(&mut self, width: u32, height: u32) {
         if width > 0 && height > 0 {
             self.projection.resize(width, height);
 
@@ -304,12 +139,6 @@ impl State {
             if let Some(mesh_data) = self.world.chunk_manager.build_chunk_mesh(pos) {
                 updated_chunks.push((pos, mesh_data));
             }
-
-            /*if let Some(chunk) = self.world.chunk_manager.get_chunk(pos) {
-                // let mesh_data = MeshData::from_quad_groups(chunk.get_mesh(), pos);
-
-                //self.render_state.upload_chunk_mesh(pos, &mesh_data);
-            }*/
         }
 
         for updated_chunk in updated_chunks {
