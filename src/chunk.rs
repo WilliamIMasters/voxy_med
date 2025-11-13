@@ -538,6 +538,14 @@ impl<'a> Face<'a> {
         self.quad.block
     }
 
+    pub fn is_transparent(&self) -> bool {
+        match self.block() {
+            Block::Empty => true,
+            Block::Opaque(_) => false,
+            Block::Transparent(_) => true,
+        }
+    }
+
     pub fn block_data(&self) -> &BlockData {
         match self.block() {
             Block::Empty => todo!(),

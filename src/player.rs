@@ -56,7 +56,7 @@ impl Player {
         }*/
         if let Some((hit_pos, side)) = self.raycast(&world.chunk_manager) {
             let place_pos = hit_pos + side.to_vec3();
-            world.chunk_manager.set_block_global(place_pos.x, place_pos.y, place_pos.z, crate::block::Block::birch_leaves());
+            world.chunk_manager.set_block_global(place_pos.x, place_pos.y, place_pos.z, crate::block::Block::lead_glass());
         }
     }
 

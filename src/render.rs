@@ -1,12 +1,16 @@
-use std::{ collections::HashMap, iter, sync::Arc };
+use std::{ collections::HashMap, sync::Arc };
 
 use egui_wgpu::ScreenDescriptor;
-use glam::Vec3;
-use wgpu::{ util::DeviceExt, Buffer, Color };
+use wgpu::{ Color, util::DeviceExt };
 use winit::window::Window;
 
 use crate::{
-    camera::{ CameraUniform, FpsCamera, Projection }, chunk::{ Chunk, QuadGroups }, chunk_manager::{ ChunkWithNeighbours, NeighbourChunks }, debug::{DebugData, DebugOptions}, gui::{Debug_Gui, EguiRenderer}, texture
+    camera::{ CameraUniform, FpsCamera, Projection },
+    chunk::{ QuadGroups },
+    chunk_manager::{ ChunkWithNeighbours },
+    debug::{ DebugData, DebugOptions },
+    gui::{ debug_gui, EguiRenderer },
+    texture,
 };
 
 pub struct RenderState {
@@ -19,7 +23,8 @@ pub struct RenderState {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
 
-    pub render_pipeline: wgpu::RenderPipeline,
+    pub opaque_render_pipeline: wgpu::RenderPipeline,
+    pub transparent_render_pipeline: wgpu::RenderPipeline,
     pub debug_pipeline: wgpu::RenderPipeline,
 
     pub num_indices: u32,
@@ -252,115 +257,58 @@ impl RenderState {
             })
         );
 
-        let render_pipeline = device.create_render_pipeline(
-            &(wgpu::RenderPipelineDescriptor {
-                label: Some("Render Pipeline"),
-                layout: Some(&render_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[Vertex::desc() /*InstanceRaw::desc()*/],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    // 3.
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            // 4.
-                            format: config.format,
-                            blend: Some(wgpu::BlendState::REPLACE),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                    ],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: Some(wgpu::Face::Back),
-                    //cull_mode: None,
-                    // Setting this to anything other than Fill requires Features::NON_FILL_POLYGON_MODE
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    // Requires Features::DEPTH_CLIP_CONTROL
-                    unclipped_depth: false,
-                    // Requires Features::CONSERVATIVE_RASTERIZATION
-                    conservative: false,
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: texture::Texture::DEPTH_FORMAT,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::Less,
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
+        let vertex_buffers = [Vertex::desc()];
 
-                multisample: wgpu::MultisampleState {
-                    count: 1, // 2.
-                    mask: !0, // 3.
-                    alpha_to_coverage_enabled: false, // 4.
-                },
-                multiview: None, // 5.
-                cache: None, // 6.
-            })
+        let targets_opaque = [
+            Some(wgpu::ColorTargetState {
+                format: config.format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+        ];
+        let mut opaque_desc = base_pipeline_descriptor(
+            "Opaque Pipeline",
+            &render_pipeline_layout,
+            &shader,
+            config.format,
+            &vertex_buffers,
+            &targets_opaque
         );
 
-        let debug_pipeline = device.create_render_pipeline(
-            &(wgpu::RenderPipelineDescriptor {
-                label: Some("Debug Pipeline"),
-                layout: Some(&render_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[Vertex::desc() /*InstanceRaw::desc()*/],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    // 3.
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            // 4.
-                            format: config.format,
-                            blend: Some(wgpu::BlendState::REPLACE),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                    ],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: Some(wgpu::Face::Back),
-                    //cull_mode: None,
-                    // Setting this to anything other than Fill requires Features::NON_FILL_POLYGON_MODE
-                    polygon_mode: wgpu::PolygonMode::Line,
-                    // Requires Features::DEPTH_CLIP_CONTROL
-                    unclipped_depth: false,
-                    // Requires Features::CONSERVATIVE_RASTERIZATION
-                    conservative: false,
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: texture::Texture::DEPTH_FORMAT,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::Less,
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-
-                multisample: wgpu::MultisampleState {
-                    count: 1, // 2.
-                    mask: !0, // 3.
-                    alpha_to_coverage_enabled: false, // 4.
-                },
-                multiview: None, // 5.
-                cache: None, // 6.
-            })
+        // Transparent
+        let targets_transparent = [
+            Some(wgpu::ColorTargetState {
+                format: config.format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+        ];
+        let mut transparent_desc = base_pipeline_descriptor(
+            "Transparent Pipeline",
+            &render_pipeline_layout,
+            &shader,
+            config.format,
+            &vertex_buffers,
+            &targets_transparent
         );
+        transparent_desc.depth_stencil.as_mut().unwrap().depth_write_enabled = false;
+        transparent_desc.depth_stencil.as_mut().unwrap().depth_compare = wgpu::CompareFunction::LessEqual;
+
+        // Debug
+        let mut debug_desc = base_pipeline_descriptor(
+            "Debug Pipeline",
+            &render_pipeline_layout,
+            &shader,
+            config.format,
+            &vertex_buffers,
+            &targets_transparent // reuse alpha blend target
+        );
+        debug_desc.primitive.polygon_mode = wgpu::PolygonMode::Line;
+
+        // Create pipelines
+        let opaque_render_pipeline = device.create_render_pipeline(&opaque_desc);
+        let transparent_render_pipeline = device.create_render_pipeline(&transparent_desc);
+        let debug_pipeline = device.create_render_pipeline(&debug_desc);
 
         /*let debug_render_pipeline = device.create_render_pipeline(
             &(wgpu::RenderPipelineDescriptor {
@@ -414,7 +362,7 @@ impl RenderState {
 
         let chunk_meshes = [].into();
 
-        let mut gui = EguiRenderer::new(
+        let gui = EguiRenderer::new(
             &device, // wgpu Device
             config.format, // TextureFormat
             None, // this can be None
@@ -437,7 +385,8 @@ impl RenderState {
             //instances,
             //instance_buffer,
 
-            render_pipeline,
+            opaque_render_pipeline,
+            transparent_render_pipeline,
             debug_pipeline,
 
             num_indices,
@@ -498,7 +447,7 @@ impl RenderState {
             );
 
             if !debug_options.show_wire_frames() {
-                render_pass.set_pipeline(&self.render_pipeline);
+                render_pass.set_pipeline(&self.opaque_render_pipeline);
             } else {
                 render_pass.set_pipeline(&self.debug_pipeline);
             }
@@ -507,12 +456,27 @@ impl RenderState {
             render_pass.set_bind_group(1, &self.camera_bind_group, &[]);
 
             for (pos, mesh) in &self.chunk_meshes {
-                if mesh.index_count == 0 {
+                if mesh.opaque_index_count == 0 {
                     continue;
                 }
-                render_pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                render_pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                render_pass.set_vertex_buffer(0, mesh.opaque_vertex_buffer.slice(..));
+                render_pass.set_index_buffer(mesh.opaque_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                render_pass.draw_indexed(0..mesh.opaque_index_count, 0, 0..1);
+            }
+
+            if !debug_options.show_wire_frames() {
+                render_pass.set_pipeline(&self.transparent_render_pipeline);
+            } else {
+                render_pass.set_pipeline(&self.debug_pipeline);
+            }
+
+            for (pos, mesh) in &self.chunk_meshes {
+                if mesh.transparent_index_count == 0 {
+                    continue;
+                }
+                render_pass.set_vertex_buffer(0, mesh.transparent_vertex_buffer.slice(..));
+                render_pass.set_index_buffer(mesh.transparent_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                render_pass.draw_indexed(0..mesh.transparent_index_count, 0, 0..1);
             }
 
             //render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
@@ -528,12 +492,13 @@ impl RenderState {
         };
 
         if debug_options.debug_enabled {
-            
             debug_options.update_data(DebugData::VertexCount, self.get_vertex_count().to_string());
             debug_options.update_data(DebugData::MeshedChunks, self.get_meshed_chunks_count().to_string());
             //debug_options.update_data(DebugData::MeshedChunks, self.get_vertex_count().to_string());
 
-            self.gui.draw(&self.device, &self.queue, &mut encoder, window, &view, screen_descriptor,  |ui| Debug_Gui(ui,debug_options),);
+            self.gui.draw(&self.device, &self.queue, &mut encoder, window, &view, screen_descriptor, |ui|
+                debug_gui(ui, debug_options)
+            );
         }
 
         // submit will accept anything that implements IntoIter
@@ -544,27 +509,48 @@ impl RenderState {
     }
 
     pub fn upload_chunk_mesh(&mut self, pos: (i32, i32, i32), mesh: &MeshData) {
-        let vertex_buffer = self.device.create_buffer_init(
+        let opaque_vertex_buffer = self.device.create_buffer_init(
             &(wgpu::util::BufferInitDescriptor {
                 label: Some("Chunk Vertex Buffer"),
-                contents: bytemuck::cast_slice(&mesh.vertices),
+                contents: bytemuck::cast_slice(&mesh.opaque_vertices),
                 usage: wgpu::BufferUsages::VERTEX,
             })
         );
 
-        let index_buffer = self.device.create_buffer_init(
+        let opaque_index_buffer = self.device.create_buffer_init(
             &(wgpu::util::BufferInitDescriptor {
                 label: Some("Chunk Index Buffer"),
-                contents: bytemuck::cast_slice(&mesh.indices),
+                contents: bytemuck::cast_slice(&mesh.opaque_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            })
+        );
+
+        let transparent_vertex_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Chunk Vertex Buffer"),
+                contents: bytemuck::cast_slice(&mesh.transparent_vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        );
+
+        let transparent_index_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Chunk Index Buffer"),
+                contents: bytemuck::cast_slice(&mesh.transparent_indices),
                 usage: wgpu::BufferUsages::INDEX,
             })
         );
 
         let chunk_mesh = ChunkMesh {
-            vertex_buffer,
-            index_buffer,
-            index_count: mesh.indices.len() as u32,
-            vertex_count: mesh.vertices.len() as u32,
+            opaque_vertex_buffer: opaque_vertex_buffer,
+            opaque_index_buffer: opaque_index_buffer,
+            opaque_index_count: mesh.opaque_indices.len() as u32,
+            opaque_vertex_count: mesh.opaque_vertices.len() as u32,
+
+            transparent_vertex_buffer: transparent_vertex_buffer,
+            transparent_index_buffer: transparent_index_buffer,
+            transparent_index_count: mesh.transparent_indices.len() as u32,
+            transparent_vertex_count: mesh.transparent_vertices.len() as u32,
         };
 
         self.chunk_meshes.insert(pos, chunk_mesh);
@@ -576,13 +562,60 @@ impl RenderState {
     pub fn get_vertex_count(&self) -> usize {
         self.chunk_meshes
             .values()
-            .map(|mc| mc.vertex_count)
+            .map(|mc| mc.opaque_vertex_count + mc.transparent_vertex_count)
             .collect::<Vec<_>>()
             .into_iter()
             .sum::<u32>() as usize
     }
 }
-
+fn base_pipeline_descriptor<'a>(
+    label: &'a str,
+    layout: &'a wgpu::PipelineLayout,
+    shader: &'a wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+    vertex_buffers: &'a [wgpu::VertexBufferLayout<'a>],
+    targets: &'a [Option<wgpu::ColorTargetState>]
+) -> wgpu::RenderPipelineDescriptor<'a> {
+    wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: vertex_buffers,
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            targets,
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            strip_index_format: None,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: Some(wgpu::Face::Back),
+            polygon_mode: wgpu::PolygonMode::Fill,
+            unclipped_depth: false,
+            conservative: false,
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: texture::Texture::DEPTH_FORMAT,
+            depth_write_enabled: true,
+            depth_compare: wgpu::CompareFunction::Less,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: 1,
+            mask: !0,
+            alpha_to_coverage_enabled: false,
+        },
+        multiview: None,
+        cache: None,
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Vertex {
@@ -607,8 +640,11 @@ impl Vertex {
 }
 
 pub struct MeshData {
-    pub vertices: Vec<Vertex>,
-    pub indices: Vec<u32>,
+    pub opaque_vertices: Vec<Vertex>,
+    pub opaque_indices: Vec<u32>,
+
+    pub transparent_vertices: Vec<Vertex>,
+    pub transparent_indices: Vec<u32>,
 }
 
 impl MeshData {
@@ -626,14 +662,20 @@ impl MeshData {
             (chunk_pos.2 as f32) * CHUNK_SIZE,
         ];
 
-        let mut vertices = Vec::new();
-        let mut indices = Vec::new();
+        let mut opaque_vertices = Vec::new();
+        let mut opaque_indices = Vec::new();
+
+        let mut transparent_vertices = Vec::new();
+        let mut transparent_indices = Vec::new();
 
         for face in quad_groups.iter_with_ao(&chunk_with_neighbours) {
             //let block = face.block();
             let block_data = face.block_data();
 
             let face_tex_coords = block_data.get_face_tex_coords(&face.side.axis, &face.side.positive);
+
+            let vertices = if face.is_transparent() { &mut transparent_vertices } else { &mut opaque_vertices };
+            let indices = if face.is_transparent() { &mut transparent_indices } else { &mut opaque_indices };
 
             let face_indicies = face.indices(vertices.len() as u32);
             indices.extend_from_slice(&face_indicies);
@@ -668,13 +710,18 @@ impl MeshData {
             vertices.extend_from_slice(&face_verticies);
         }
 
-        Self { vertices, indices }
+        Self { opaque_vertices, opaque_indices, transparent_vertices, transparent_indices }
     }
 }
 
 pub struct ChunkMesh {
-    pub vertex_buffer: Buffer,
-    pub index_buffer: Buffer,
-    pub index_count: u32,
-    pub vertex_count: u32,
+    pub opaque_vertex_buffer: wgpu::Buffer,
+    pub opaque_index_buffer: wgpu::Buffer,
+    pub opaque_index_count: u32,
+    pub opaque_vertex_count: u32,
+
+    pub transparent_vertex_buffer: wgpu::Buffer,
+    pub transparent_index_buffer: wgpu::Buffer,
+    pub transparent_index_count: u32,
+    pub transparent_vertex_count: u32,
 }

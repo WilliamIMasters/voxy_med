@@ -69,7 +69,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     //let reflect_dir = reflect(-light_dir, in.world_normal);
 
     //return vec4<f32>(in.color*in.light, 1.0);
-    let output = textureSample(t_diffuse, s_diffuse, in.tex_coords)*in.light;
+    let output = textureSample(t_diffuse, s_diffuse, in.tex_coords);//*in.light;
     let lit_color = vec4<f32>(output.rgb * in.light, output.a);
     return lit_color;
 }

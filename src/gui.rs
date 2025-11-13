@@ -14,10 +14,11 @@ use egui_winit::winit::window::Window;
 
 use crate::debug::{DebugData, DebugOptions};
 
-pub fn Debug_Gui(ui: &Context, debug_options: &mut DebugOptions) {
+pub fn debug_gui(ui: &Context, debug_options: &mut DebugOptions) {
     egui::Window
-        ::new("Streamline CFD")
+        ::new("Debug Options")
         // .vscroll(true)
+        .collapsible(false)
         .default_open(true)
         .max_width(1000.0)
         .max_height(800.0)
@@ -43,8 +44,6 @@ pub fn Debug_Gui(ui: &Context, debug_options: &mut DebugOptions) {
             }
 
             ui.end_row();
-
-            // proto_scene.egui(ui);
         });
 }
 
