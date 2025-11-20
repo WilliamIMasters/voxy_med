@@ -54,6 +54,9 @@ impl Block {
     pub fn lead_glass() -> Self {
         Self::Transparent(5)
     }
+    pub fn water() -> Self {
+        Self::Transparent(6)
+    }
 }
 
 pub enum BlockVisability {
@@ -104,4 +107,5 @@ pub static BLOCK_REGISTRY: &[BlockData] = &[
     BlockData { name: "Birch Log", base_colour: [0.95, 0.94, 0.90],sprite_index: [5,5,4]  },
     BlockData { name: "Birch Leaves", base_colour: [0.54, 0.69, 0.38],sprite_index: [6,6,6]  },
     BlockData { name: "Lead Glass", base_colour: [1.0, 1.0, 1.0],sprite_index: [7,7,7]  },
+    BlockData { name: "Water", base_colour: [0.0, 0.0, 1.0],sprite_index: [8,8,8]  },
 ];
