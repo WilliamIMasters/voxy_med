@@ -1,7 +1,47 @@
-use glam::IVec3;
-use noise::{ NoiseFn, Perlin };
+use std::collections::HashMap;
 
+use glam::{ IVec2, IVec3 };
+use noise::{ NoiseFn, Perlin };
 use crate::{ block::Block, chunk::Chunk, chunk_manager::ChunkManager };
+
+#[derive(Clone)]
+pub struct WorldGenProperties {
+    pub seed: u32,
+    _terrain_noise: Perlin,
+    pub sea_level: i32,
+    heightmap_cache: HashMap<IVec2, Vec<i32>>,
+}
+impl WorldGenProperties {
+    pub fn new(seed: u32) -> Self {
+        Self { seed, _terrain_noise: Perlin::new(seed), sea_level: 0, heightmap_cache: HashMap::new() }
+    }
+
+    pub fn get_heightmap(&mut self, chunk_pos: IVec2) -> &Vec<i32> {
+        if !self.heightmap_cache.contains_key(&chunk_pos) {
+            let mut map = Vec::with_capacity((Chunk::CHUNK_WIDTH * Chunk::CHUNK_WIDTH) as usize);
+
+            let chunk_size = Chunk::CHUNK_WIDTH as i32;
+            let world_x = chunk_pos.x * chunk_size;
+            let world_z = chunk_pos.y * chunk_size;
+
+            for x in 0..Chunk::CHUNK_WIDTH {
+                let wx = world_x + (x as i32);
+                for z in 0..Chunk::CHUNK_WIDTH {
+                    let wz = world_z + (z as i32);
+
+                    let h = (self._terrain_noise.get([(wx as f64) * 0.02, (wz as f64) * 0.02]) * 15.0) as i32;
+
+                    map.push(h);
+                }
+            }
+
+            // Insert before returning
+            self.heightmap_cache.insert(chunk_pos, map);
+        }
+
+        self.heightmap_cache.get(&chunk_pos).unwrap()
+    }
+}
 
 pub struct WorldGenerator {
     generator: CompositeGenerator,
@@ -9,13 +49,12 @@ pub struct WorldGenerator {
 
 impl WorldGenerator {
     pub fn new(seed: u32) -> Self {
+        let properties = WorldGenProperties::new(seed);
 
-        let sea_level = 0;
-
-        let generator = CompositeGenerator::new()
-            .add(TerrainGenerator::new(seed))
-            .add(WaterGenerator::new(sea_level))
-            .add(TopGrassGenerator::new(sea_level,seed));
+        let generator = CompositeGenerator::new(properties)
+            .add(TerrainGenerator::new())
+            .add(WaterGenerator::new())
+            .add(TopGrassGenerator::new());
 
         Self {
             generator,
@@ -25,9 +64,9 @@ impl WorldGenerator {
         }
     }
 
-    pub fn generate_chunk(&self, chunk_pos: (i32, i32, i32), chunk: &mut Chunk, chunk_manager: &ChunkManager) {
+    pub fn generate_chunk(&mut self, chunk_pos: (i32, i32, i32), chunk: &mut Chunk) {
         let pos = IVec3::new(chunk_pos.0, chunk_pos.1, chunk_pos.2);
-        self.generator.generate_chunk(chunk,chunk_manager, pos);
+        self.generator.generate_chunk(chunk, pos);
     }
 }
 
@@ -121,16 +160,20 @@ impl WorldGenerator {
     }
 }*/
 
-trait WorldGenStep {
-    fn apply(&self, chunk: &mut Chunk,chunk_manager: &ChunkManager, chunk_pos: IVec3);
+pub trait WorldGenStep {
+    fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties);
+    fn get_name(&self) -> &'static str {
+        return std::any::type_name::<Self>();
+    }
 }
-struct CompositeGenerator {
-    steps: Vec<Box<dyn WorldGenStep>>,
+pub struct CompositeGenerator {
+    pub steps: Vec<Box<dyn WorldGenStep>>,
+    props: WorldGenProperties,
 }
 
 impl CompositeGenerator {
-    pub fn new() -> Self {
-        Self { steps: Vec::new() }
+    pub fn new(props: WorldGenProperties) -> Self {
+        Self { steps: Vec::new(), props }
     }
 
     pub fn add<S: WorldGenStep + 'static>(mut self, step: S) -> Self {
@@ -138,27 +181,27 @@ impl CompositeGenerator {
         self
     }
 
-    pub fn generate_chunk(&self, chunk: &mut Chunk, chunk_manager: &ChunkManager, chunk_pos: IVec3) {
+    pub fn generate_chunk(&mut self, chunk: &mut Chunk, chunk_pos: IVec3) {
         for step in &self.steps {
-            step.apply(chunk,chunk_manager, chunk_pos);
+            step.apply(chunk, chunk_pos, &mut self.props);
         }
     }
 }
 
-struct TerrainGenerator {
-    terrain_noise: Perlin,
-}
+pub struct TerrainGenerator;
 impl TerrainGenerator {
-    pub fn new(seed: u32) -> Self {
-        Self { terrain_noise: Perlin::new(seed) }
+    pub fn new() -> Self {
+        Self
     }
 }
 impl WorldGenStep for TerrainGenerator {
-    fn apply(&self, chunk: &mut Chunk,_chunk_manager: &ChunkManager, chunk_pos: IVec3) {
+    fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties) {
         let chunk_size = Chunk::CHUNK_WIDTH;
         let world_x = chunk_pos.x * (chunk_size as i32);
         let world_y = chunk_pos.y * (chunk_size as i32);
         let world_z = chunk_pos.z * (chunk_size as i32);
+
+        let heightmap = props.get_heightmap(IVec2 { x: chunk_pos.x, y: chunk_pos.z });
 
         for x in 0..chunk_size {
             let wx = world_x + (x as i32);
@@ -167,7 +210,8 @@ impl WorldGenStep for TerrainGenerator {
 
                 // Generate a heightmap centered around 0
                 // Adjust amplitude (height variation) and base elevation
-                let height = (self.terrain_noise.get([(wx as f64) * 0.02, (wz as f64) * 0.02]) * 15.0) as i32;
+                //let height = (props.terrain_noise.get([(wx as f64) * 0.02, (wz as f64) * 0.02]) * 15.0) as i32;
+                let height = heightmap[x * chunk_size + z];
 
                 for y in 0..chunk_size {
                     let wy = world_y + (y as i32);
@@ -188,16 +232,14 @@ impl WorldGenStep for TerrainGenerator {
     }
 }
 
-struct WaterGenerator {
-    sea_level: i32,
-}
+pub struct WaterGenerator;
 impl WaterGenerator {
-    pub fn new(sea_level: i32) -> Self {
-        Self { sea_level }
+    pub fn new() -> Self {
+        Self
     }
 }
 impl WorldGenStep for WaterGenerator {
-    fn apply(&self, chunk: &mut Chunk,_chunk_manager: &ChunkManager, chunk_pos: IVec3) {
+    fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties) {
         let chunk_size = Chunk::CHUNK_WIDTH;
         let world_x = chunk_pos.x * (chunk_size as i32);
         let world_y = chunk_pos.y * (chunk_size as i32);
@@ -209,7 +251,7 @@ impl WorldGenStep for WaterGenerator {
                     let wy = world_y + (y as i32);
                     let i = Chunk::linearize(x, y, z);
 
-                    if wy <= self.sea_level && chunk.data.blocks[i] == Block::Empty {
+                    if wy <= props.sea_level && chunk.data.blocks[i] == Block::Empty {
                         chunk.data.blocks[i] = Block::water();
                     }
                 }
@@ -218,21 +260,21 @@ impl WorldGenStep for WaterGenerator {
     }
 }
 
-struct TopGrassGenerator {
-    sea_level: i32,
-    terrain_noise: Perlin,
-}
+pub struct TopGrassGenerator;
 impl TopGrassGenerator {
-    pub fn new(sea_level: i32, seed: u32) -> Self {
-        Self { sea_level, terrain_noise: Perlin::new(seed) }
+    pub fn new() -> Self {
+        Self
     }
 }
 impl WorldGenStep for TopGrassGenerator {
-    fn apply(&self, chunk: &mut Chunk, chunk_manager: &ChunkManager, chunk_pos: IVec3) {
+    fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties) {
         let chunk_size = Chunk::CHUNK_WIDTH;
         let world_x = chunk_pos.x * (chunk_size as i32);
         let world_y = chunk_pos.y * (chunk_size as i32);
         let world_z = chunk_pos.z * (chunk_size as i32);
+
+        let sea_level = props.sea_level;
+        let heightmap = props.get_heightmap(IVec2 { x: chunk_pos.x, y: chunk_pos.z });
 
         for x in 0..chunk_size {
             let wx = world_x + (x as i32);
@@ -241,7 +283,7 @@ impl WorldGenStep for TopGrassGenerator {
 
                 // Generate a heightmap centered around 0
                 // Adjust amplitude (height variation) and base elevation
-                let height = (self.terrain_noise.get([(wx as f64) * 0.02, (wz as f64) * 0.02]) * 15.0) as i32;
+                let height = heightmap[x * chunk_size + z];
 
                 let local_y = height - world_y;
 
@@ -251,7 +293,7 @@ impl WorldGenStep for TopGrassGenerator {
                     let i = Chunk::linearize(x, ly, z);
                     // Only convert dirt→grass
                     //let block_above = chunk_manager.get_block_global(wx,height+1, wz);
-                    if chunk.data.blocks[i] == Block::dirt() && height >= self.sea_level {
+                    if chunk.data.blocks[i] == Block::dirt() && height >= sea_level {
                         chunk.data.blocks[i] = Block::grass();
                     }
                 }

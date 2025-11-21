@@ -40,3 +40,11 @@ web-sys = { version = "0.3", features = [
     "Element",
     "Location",
 ]}
+
+
+[dev-dependencies]
+criterion = "0.7.0"
+
+[[bench]]
+name = "world_gen_bench"
+harness = false

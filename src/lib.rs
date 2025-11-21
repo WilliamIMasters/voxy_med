@@ -19,13 +19,13 @@ use crate::{
 };
 
 mod texture;
-mod chunk;
+pub mod chunk;
 mod block;
 mod render;
 mod camera;
 mod fps;
 mod chunk_manager;
-mod world_generator;
+pub mod world_generator;
 mod player;
 mod gui;
 mod debug;
