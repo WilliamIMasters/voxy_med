@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::{ block::Block, chunk::{ Chunk, ChunkData }, render::MeshData, world_generator::WorldGenerator };
 
+const CHUNK_BUILD_LIMIT: usize = 16;
 pub struct ChunkManager {
     chunks: HashMap<(i32, i32, i32), Chunk>,
     dirty_chunks: Vec<(i32, i32, i32)>,
@@ -78,10 +79,9 @@ impl ChunkManager {
 
         let mut new_chunk = Chunk::new(pos);
         self.world_generator.generate_chunk(pos, &mut new_chunk);
+        self.chunks.insert(pos, new_chunk);
 
         //new_chunk.generate_data();
-
-        self.chunks.insert(pos, new_chunk);
     }
 
     pub fn load_chunk(&mut self, pos: (i32, i32, i32)) {
@@ -122,11 +122,32 @@ impl ChunkManager {
         };
 
         chunk.set_block(local_block_pos.block_i, block);
-        self.block_updated(local_block_pos);
+        self.block_updated(&local_block_pos);
     }
 
-    fn block_updated(&mut self, block_pos: LocalBlockPos) {
+    fn block_updated(&mut self, block_pos: &LocalBlockPos) {
         self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z));
+
+        // block on x boarder
+        if block_pos.local_x == 0 {
+            self.dirty_chunks.push((block_pos.chunk_x - 1, block_pos.chunk_y, block_pos.chunk_z));
+        } else if block_pos.local_x == (Chunk::CHUNK_WIDTH as i32) - 1 {
+            self.dirty_chunks.push((block_pos.chunk_x + 1, block_pos.chunk_y, block_pos.chunk_z));
+        }
+
+        // block on y boarder
+        if block_pos.local_y == 0 {
+            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y - 1, block_pos.chunk_z));
+        } else if block_pos.local_y == (Chunk::CHUNK_WIDTH as i32) - 1 {
+            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y+1, block_pos.chunk_z));
+        }
+
+        // block on x boarder
+        if block_pos.local_z == 0 {
+            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z - 1));
+        } else if block_pos.local_z == (Chunk::CHUNK_WIDTH as i32) - 1 {
+            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z + 1));
+        }
 
         // TODO if x y z == 0 or 15 -> update neigboring chunk
     }
