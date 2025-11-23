@@ -1,31 +1,40 @@
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use winit::{
     application::ApplicationHandler,
     event::*,
-    event_loop::{ ActiveEventLoop, EventLoop },
-    keyboard::{ KeyCode, PhysicalKey },
+    event_loop::{ActiveEventLoop, EventLoop},
+    keyboard::{KeyCode, PhysicalKey},
     window::Window,
 };
-use std::time::{ Instant, Duration };
 
 use crate::{
-    camera::Projection, chunk_manager::ChunkManager, debug::{DebugData, DebugOptions, ToDebugString}, engine::{input::{InputHandler, WorldInputHandler}, update::Updateable}, player::Player, render:: RenderState, world::World, world_generator::WorldGenerator
+    camera::Projection,
+    chunk_manager::ChunkManager,
+    debug::{DebugData, DebugOptions, ToDebugString},
+    engine::{
+        input::{InputHandler, WorldInputHandler},
+        update::Updateable,
+    },
+    player::Player,
+    render::RenderState,
+    world::World,
+    world_generator::WorldGenerator,
 };
 
-mod texture;
-pub mod chunk;
 mod block;
-mod render;
 mod camera;
-mod fps;
+pub mod chunk;
 mod chunk_manager;
-pub mod world_generator;
-mod player;
-mod gui;
 mod debug;
-mod world;
 mod engine;
-
+mod fps;
+mod gui;
+mod player;
+mod render;
+mod texture;
+mod world;
+pub mod world_generator;
 
 pub struct State {
     render_state: RenderState,
@@ -59,8 +68,10 @@ impl State {
             }
         }
 
-        let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
-        let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
+        let camera =
+            camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
+        let projection =
+            camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
         let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
         let player = Player::new(camera, camera_controller);
 
@@ -75,21 +86,19 @@ impl State {
 
         let world = World {
             chunk_manager,
-            player
+            player,
         };
 
         match RenderState::new(&window, &world.player.camera, &projection).await {
-            Ok(render_state) => {
-                Ok(Self {
-                    render_state,
-                    window,
-                    projection,
+            Ok(render_state) => Ok(Self {
+                render_state,
+                window,
+                projection,
 
-                    debug_options: debug,
-                    background_colour,
-                    world,
-                })
-            }
+                debug_options: debug,
+                background_colour,
+                world,
+            }),
             Err(_) => todo!(),
         }
     }
@@ -100,12 +109,14 @@ impl State {
 
             self.render_state.config.width = width;
             self.render_state.config.height = height;
-            self.render_state.surface.configure(&self.render_state.device, &self.render_state.config);
+            self.render_state
+                .surface
+                .configure(&self.render_state.device, &self.render_state.config);
             self.render_state.is_surface_configured = true;
             self.render_state.depth_texture = texture::Texture::create_depth_texture(
                 &self.render_state.device,
                 &self.render_state.config,
-                "depth_texture"
+                "depth_texture",
             );
         }
     }
@@ -120,13 +131,19 @@ impl State {
             }
         }
 
+        let mut world_updated = false;
         for updated_chunk in updated_chunks {
-            self.render_state.upload_chunk_mesh(updated_chunk.0, &updated_chunk.1);
+            self.render_state
+                .upload_chunk_mesh(updated_chunk.0, updated_chunk.1);
+            world_updated = true;
         }
-
+        if (world_updated) {
+            self.render_state.update_world_mesh_buffer();
+        }
         self.window.request_redraw();
 
-        self.render_state.render(&mut self.debug_options, &self.window)
+        self.render_state
+            .render(&mut self.debug_options, &self.window)
     }
 
     fn handle_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode, is_pressed: bool) {
@@ -142,29 +159,45 @@ impl State {
     }
 
     fn handle_mouse_moved(&mut self, mouse_dx: f64, mouse_dy: f64) {
-        if(self.debug_options.debug_enabled){ return;}
+        if (self.debug_options.debug_enabled) {
+            return;
+        }
         self.world.handle_mouse_movement(mouse_dx, mouse_dy);
     }
-    fn handle_mouse_key(&mut self, _event_loop: &ActiveEventLoop, key_state: ElementState, button: MouseButton) {
-        if(self.debug_options.debug_enabled){ return;}
+    fn handle_mouse_key(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        key_state: ElementState,
+        button: MouseButton,
+    ) {
+        if (self.debug_options.debug_enabled) {
+            return;
+        }
         self.world.handle_mouse_key(button, key_state);
     }
 
     fn update(&mut self, dt: Duration) {
         //self.camera_controller.update_camera(&mut self.camera, dt);
         self.world.update(dt);
-        
+
         if self.debug_options.debug_enabled {
-            self.debug_options.update_data(DebugData::PlayerPos, self.world.player.camera.position.to_debug_string());
-            self.debug_options.update_data(DebugData::LoadedChunks, self.world.chunk_manager.loaded_chunk_count().to_string());
+            self.debug_options.update_data(
+                DebugData::PlayerPos,
+                self.world.player.camera.position.to_debug_string(),
+            );
+            self.debug_options.update_data(
+                DebugData::LoadedChunks,
+                self.world.chunk_manager.loaded_chunk_count().to_string(),
+            );
         }
 
-
-        self.render_state.camera_uniform.update_view_proj(&self.world.player.camera, &self.projection);
+        self.render_state
+            .camera_uniform
+            .update_view_proj(&self.world.player.camera, &self.projection);
         self.render_state.queue.write_buffer(
             &self.render_state.camera_buffer,
             0,
-            bytemuck::cast_slice(&[self.render_state.camera_uniform])
+            bytemuck::cast_slice(&[self.render_state.camera_uniform]),
         );
     }
 
@@ -176,18 +209,27 @@ impl State {
         self.debug_options.debug_enabled = !self.debug_options.debug_enabled;
 
         if !self.debug_options.debug_enabled {
-            let _ = self.window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
+            let _ = self
+                .window
+                .set_cursor_grab(winit::window::CursorGrabMode::Confined);
             self.window.set_cursor_visible(false);
         } else {
-            let _ = self.window.set_cursor_grab(winit::window::CursorGrabMode::None);
+            let _ = self
+                .window
+                .set_cursor_grab(winit::window::CursorGrabMode::None);
             self.window.set_cursor_visible(true);
-
         }
 
         println!("Debugging toggled: {}", self.debug_options.debug_enabled);
 
-        println!("Chunks loaded: {}", self.world.chunk_manager.loaded_chunk_count());
-        println!("Chunks meshed: {}", self.render_state.get_meshed_chunks_count()); //world.chunk_manager.meshed_chunk_count());
+        println!(
+            "Chunks loaded: {}",
+            self.world.chunk_manager.loaded_chunk_count()
+        );
+        println!(
+            "Chunks meshed: {}",
+            self.render_state.get_meshed_chunks_count()
+        ); //world.chunk_manager.meshed_chunk_count());
         println!("Vertex count: {}", self.render_state.get_vertex_count());
     }
 }
@@ -202,7 +244,12 @@ pub struct App {
 
 impl App {
     pub fn new() -> Self {
-        Self { state: None, fps: fps::FpsCounter::new(), last_render: Instant::now(), last_update: Instant::now() }
+        Self {
+            state: None,
+            fps: fps::FpsCounter::new(),
+            last_render: Instant::now(),
+            last_update: Instant::now(),
+        }
     }
 }
 
@@ -222,7 +269,12 @@ impl ApplicationHandler<State> for App {
         self.state = Some(event);
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: winit::window::WindowId, event: WindowEvent) {
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _window_id: winit::window::WindowId,
+        event: WindowEvent,
+    ) {
         let state = match &mut self.state {
             Some(canvas) => canvas,
             None => {
@@ -252,19 +304,31 @@ impl ApplicationHandler<State> for App {
                 }
             }
             WindowEvent::KeyboardInput {
-                event: KeyEvent { physical_key: PhysicalKey::Code(code), state: key_state, .. },
+                event:
+                    KeyEvent {
+                        physical_key: PhysicalKey::Code(code),
+                        state: key_state,
+                        ..
+                    },
                 ..
             } => state.handle_key(event_loop, code, key_state.is_pressed()),
-            WindowEvent::MouseInput { device_id, state: mouse_state, button } =>
-                state.handle_mouse_key(event_loop, mouse_state, button),
+            WindowEvent::MouseInput {
+                device_id,
+                state: mouse_state,
+                button,
+            } => state.handle_mouse_key(event_loop, mouse_state, button),
             //WindowEvent::CursorMoved { device_id, position } => state.handle_mouse_moved(position),
-
             _ => {}
         }
-        
-        state.render_state.gui.handle_input(&mut state.window, &event);
+
+        state
+            .render_state
+            .gui
+            .handle_input(&mut state.window, &event);
         self.fps.update();
-        state.debug_options.update_data(DebugData::Fps, self.fps.current_fps().to_debug_string());
+        state
+            .debug_options
+            .update_data(DebugData::Fps, self.fps.current_fps().to_debug_string());
         if self.fps.should_update_window_title() {
             if let Some(state) = &self.state {
                 state.change_window_title(format!("WGPU App - FPS: {:.1}", self.fps.current_fps()));
@@ -272,7 +336,12 @@ impl ApplicationHandler<State> for App {
         }
     }
 
-    fn device_event(&mut self, event_loop: &ActiveEventLoop, device_id: DeviceId, event: DeviceEvent) {
+    fn device_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        device_id: DeviceId,
+        event: DeviceEvent,
+    ) {
         let state = match &mut self.state {
             Some(canvas) => canvas,
             None => {
@@ -305,7 +374,9 @@ struct Instance {
 impl Instance {
     fn to_raw(&self) -> InstanceRaw {
         InstanceRaw {
-            model: (cgmath::Matrix4::from_translation(self.position) * cgmath::Matrix4::from(self.rotation)).into(),
+            model: (cgmath::Matrix4::from_translation(self.position)
+                * cgmath::Matrix4::from(self.rotation))
+            .into(),
         }
     }
 }
