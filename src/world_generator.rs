@@ -197,16 +197,12 @@ impl TerrainGenerator {
 impl WorldGenStep for TerrainGenerator {
     fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties) {
         let chunk_size = Chunk::CHUNK_WIDTH;
-        let world_x = chunk_pos.x * (chunk_size as i32);
         let world_y = chunk_pos.y * (chunk_size as i32);
-        let world_z = chunk_pos.z * (chunk_size as i32);
 
         let heightmap = props.get_heightmap(IVec2 { x: chunk_pos.x, y: chunk_pos.z });
 
         for x in 0..chunk_size {
-            let wx = world_x + (x as i32);
             for z in 0..chunk_size {
-                let wz = world_z + (z as i32);
 
                 // Generate a heightmap centered around 0
                 // Adjust amplitude (height variation) and base elevation
@@ -241,9 +237,7 @@ impl WaterGenerator {
 impl WorldGenStep for WaterGenerator {
     fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties) {
         let chunk_size = Chunk::CHUNK_WIDTH;
-        let world_x = chunk_pos.x * (chunk_size as i32);
         let world_y = chunk_pos.y * (chunk_size as i32);
-        let world_z = chunk_pos.z * (chunk_size as i32);
 
         for x in 0..chunk_size {
             for z in 0..chunk_size {
@@ -269,17 +263,13 @@ impl TopGrassGenerator {
 impl WorldGenStep for TopGrassGenerator {
     fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties) {
         let chunk_size = Chunk::CHUNK_WIDTH;
-        let world_x = chunk_pos.x * (chunk_size as i32);
         let world_y = chunk_pos.y * (chunk_size as i32);
-        let world_z = chunk_pos.z * (chunk_size as i32);
 
         let sea_level = props.sea_level;
         let heightmap = props.get_heightmap(IVec2 { x: chunk_pos.x, y: chunk_pos.z });
 
         for x in 0..chunk_size {
-            let wx = world_x + (x as i32);
             for z in 0..chunk_size {
-                let wz = world_z + (z as i32);
 
                 // Generate a heightmap centered around 0
                 // Adjust amplitude (height variation) and base elevation

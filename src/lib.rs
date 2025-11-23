@@ -9,13 +9,7 @@ use winit::{
 use std::time::{ Instant, Duration };
 
 use crate::{
-    block:: Block ,
-    camera::Projection,
-    chunk_manager::ChunkManager,
-    debug::{DebugData, DebugOptions, ToDebugString},
-    player::{ Player, input_handler },
-    render:: RenderState ,
-    world_generator::WorldGenerator,
+    camera::Projection, chunk_manager::ChunkManager, debug::{DebugData, DebugOptions, ToDebugString}, engine::{input::{InputHandler, WorldInputHandler}, update::Updateable}, player::Player, render:: RenderState, world::World, world_generator::WorldGenerator
 };
 
 mod texture;
@@ -29,28 +23,14 @@ pub mod world_generator;
 mod player;
 mod gui;
 mod debug;
+mod world;
+mod engine;
 
-struct World {
-    chunk_manager: ChunkManager,
-}
-
-impl World {
-    fn place_block(&mut self, pos: (i32, i32, i32), block: Block) {
-        let (x, y, z) = pos;
-        self.chunk_manager.set_block_global(x, y, z, block);
-    }
-
-    fn remove_block(&mut self, pos: (i32, i32, i32)) {
-        let (x, y, z) = pos;
-        self.chunk_manager.set_block_global(x, y, z, Block::Empty);
-    }
-}
 
 pub struct State {
     render_state: RenderState,
     window: Arc<Window>,
 
-    player: Player,
     projection: Projection,
 
     debug_options: debug::DebugOptions,
@@ -79,10 +59,6 @@ impl State {
             }
         }
 
-        let world = World {
-            chunk_manager,
-        };
-
         let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
         let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
         let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
@@ -97,13 +73,16 @@ impl State {
 
         let debug = DebugOptions::default();
 
-        match RenderState::new(&window, &player.camera, &projection).await {
+        let world = World {
+            chunk_manager,
+            player
+        };
+
+        match RenderState::new(&window, &world.player.camera, &projection).await {
             Ok(render_state) => {
                 Ok(Self {
                     render_state,
                     window,
-
-                    player,
                     projection,
 
                     debug_options: debug,
@@ -157,31 +136,31 @@ impl State {
                 self.toggle_debug();
             }
             _ => {
-                self.player.handle_key(&mut self.world, code, is_pressed);
+                self.world.handle_key(code, is_pressed);
             }
         }
     }
 
     fn handle_mouse_moved(&mut self, mouse_dx: f64, mouse_dy: f64) {
         if(self.debug_options.debug_enabled){ return;}
-        self.player.handle_mouse_movement(&mut self.world, mouse_dx, mouse_dy);
+        self.world.handle_mouse_movement(mouse_dx, mouse_dy);
     }
-    fn handle_mouse_key(&mut self, event_loop: &ActiveEventLoop, key_state: ElementState, button: MouseButton) {
+    fn handle_mouse_key(&mut self, _event_loop: &ActiveEventLoop, key_state: ElementState, button: MouseButton) {
         if(self.debug_options.debug_enabled){ return;}
-        self.player.handle_mouse_key(&mut self.world, button, key_state);
+        self.world.handle_mouse_key(button, key_state);
     }
 
     fn update(&mut self, dt: Duration) {
         //self.camera_controller.update_camera(&mut self.camera, dt);
-        self.player.update(dt);
+        self.world.update(dt);
         
         if self.debug_options.debug_enabled {
-            self.debug_options.update_data(DebugData::PlayerPos, self.player.camera.position.to_debug_string());
+            self.debug_options.update_data(DebugData::PlayerPos, self.world.player.camera.position.to_debug_string());
             self.debug_options.update_data(DebugData::LoadedChunks, self.world.chunk_manager.loaded_chunk_count().to_string());
         }
 
 
-        self.render_state.camera_uniform.update_view_proj(&self.player.camera, &self.projection);
+        self.render_state.camera_uniform.update_view_proj(&self.world.player.camera, &self.projection);
         self.render_state.queue.write_buffer(
             &self.render_state.camera_buffer,
             0,

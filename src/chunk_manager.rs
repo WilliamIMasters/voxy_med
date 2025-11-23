@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use glam::{ IVec3, Vec3 };
+
 use crate::{ block::Block, chunk::{ Chunk, ChunkData }, render::MeshData, world_generator::WorldGenerator };
 
 const CHUNK_BUILD_LIMIT: usize = 16;
@@ -139,7 +141,7 @@ impl ChunkManager {
         if block_pos.local_y == 0 {
             self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y - 1, block_pos.chunk_z));
         } else if block_pos.local_y == (Chunk::CHUNK_WIDTH as i32) - 1 {
-            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y+1, block_pos.chunk_z));
+            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y + 1, block_pos.chunk_z));
         }
 
         // block on x boarder
@@ -154,17 +156,22 @@ impl ChunkManager {
 }
 
 pub struct LocalBlockPos {
-    chunk_x: i32,
-    chunk_y: i32,
-    chunk_z: i32,
-
-    local_x: i32,
-    local_y: i32,
-    local_z: i32,
-
-    block_i: usize,
+    pub chunk_x: i32,
+    pub chunk_y: i32,
+    pub chunk_z: i32,
+    pub chunk_pos: IVec3,
+    
+    pub local_x: i32,
+    pub local_y: i32,
+    pub local_z: i32,
+    pub local_pos: IVec3,
+    
+    pub block_i: usize,
 }
 impl LocalBlockPos {
+    pub fn from_global_vec3(pos: Vec3) -> Self {
+        Self::from_global(pos.x as i32, pos.y as i32, pos.z as i32)
+    }
     pub fn from_global(x: i32, y: i32, z: i32) -> Self {
         const CHUNK_SIZE: i32 = 16;
 
@@ -172,19 +179,25 @@ impl LocalBlockPos {
         let chunk_x = x.div_euclid(CHUNK_SIZE);
         let chunk_y = y.div_euclid(CHUNK_SIZE);
         let chunk_z = z.div_euclid(CHUNK_SIZE);
+        let chunk_pos = IVec3::new(chunk_x, chunk_y, chunk_z);
 
         // Compute the local block coordinates within that chunk
         let local_x = x.rem_euclid(CHUNK_SIZE);
         let local_y = y.rem_euclid(CHUNK_SIZE);
         let local_z = z.rem_euclid(CHUNK_SIZE);
+        let local_pos = IVec3::new(local_x, local_y, local_z);
 
         return Self {
             chunk_x,
             chunk_y,
             chunk_z,
+            chunk_pos,
+
             local_x,
             local_y,
             local_z,
+            local_pos,
+
             block_i: Chunk::linearize(local_x as usize, local_y as usize, local_z as usize),
         };
     }
