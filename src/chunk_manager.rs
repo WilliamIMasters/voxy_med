@@ -7,13 +7,19 @@ use crate::{ block::Block, chunk::{ Chunk, ChunkData }, render::MeshData, world_
 const CHUNK_BUILD_LIMIT: usize = 16;
 pub struct ChunkManager {
     chunks: HashMap<(i32, i32, i32), Chunk>,
+    chunk_statuses: HashMap<(i32, i32, i32), ChunkStatus>,
     dirty_chunks: Vec<(i32, i32, i32)>,
+    chunks_to_unload: Vec<(i32, i32, i32)>,
     world_generator: WorldGenerator,
 }
 
 impl ChunkManager {
     pub fn new(world_generator: WorldGenerator) -> Self {
-        Self { chunks: [].into(), dirty_chunks: [].into(), world_generator }
+        Self { chunks: [].into(), chunk_statuses: [].into(), dirty_chunks: [].into(),  chunks_to_unload:[].into(), world_generator }
+    }
+
+    pub fn get_chunk_statuses(&self) -> &HashMap<(i32, i32, i32), ChunkStatus> {
+        &self.chunk_statuses
     }
 
     pub fn loaded_chunk_count(&self) -> usize {
@@ -82,6 +88,7 @@ impl ChunkManager {
         let mut new_chunk = Chunk::new(pos);
         self.world_generator.generate_chunk(pos, &mut new_chunk);
         self.chunks.insert(pos, new_chunk);
+        self.chunk_statuses.insert(pos, ChunkStatus::Loaded);
 
         //new_chunk.generate_data();
     }
@@ -90,10 +97,23 @@ impl ChunkManager {
         self.load_chunk_data(pos);
         self.ensure_neighbours_data_loaded(pos);
         self.dirty_chunks.push(pos);
+        self.chunk_statuses.insert(pos, ChunkStatus::Meshed);
+    }
+
+    pub fn load_chunk_if_not_loaded(&mut self, pos: &IVec3) {
+        let pos_tuple = (pos.x, pos.y, pos.z);
+        if !self.chunk_statuses.contains_key(&pos_tuple) {
+            self.load_chunk(pos_tuple);
+        } else if self.chunk_statuses[&pos_tuple] != ChunkStatus::Meshed {
+            self.load_chunk(pos_tuple);
+        }
     }
 
     pub fn take_dirty_chunks(&mut self) -> Vec<(i32, i32, i32)> {
         std::mem::take(&mut self.dirty_chunks)
+    }
+    pub fn take_chunks_to_unload(&mut self) -> Vec<(i32, i32, i32)> {
+        std::mem::take(&mut self.chunks_to_unload)
     }
 
     pub fn get_block_global(&self, x: i32, y: i32, z: i32) -> Option<Block> {
@@ -153,7 +173,20 @@ impl ChunkManager {
 
         // TODO if x y z == 0 or 15 -> update neigboring chunk
     }
+
+    pub fn unload_chunk(&mut self, pos: (i32, i32, i32)) {
+        // self.chunks.remove(&pos);
+        self.chunk_statuses.insert(pos, ChunkStatus::Loaded);
+        self.chunks_to_unload.push(pos);
+    }
 }
+
+#[derive(PartialEq)]
+pub enum ChunkStatus {
+    Loaded,
+    Meshed
+}
+
 
 pub struct LocalBlockPos {
     pub chunk_x: i32,

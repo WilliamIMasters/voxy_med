@@ -639,6 +639,12 @@ impl RenderState {
         self.chunk_meshes.insert(pos, chunk_mesh);*/
     }
 
+    pub fn unload_chunk_mesh(&mut self, pos: (i32, i32, i32)) {
+        self.chunk_meshes.remove(&pos);
+
+        //self.update_world_mesh_buffer();
+    }
+
     pub fn update_world_mesh_buffer(&mut self) {
         let mut opaque_vertices = Vec::new();
         let mut opaque_indices = Vec::new();

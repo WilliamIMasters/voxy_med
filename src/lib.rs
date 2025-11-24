@@ -58,7 +58,7 @@ impl State {
 
         let mut chunk_manager = ChunkManager::new(world_generator);
 
-        let initial_gen_size = 16;
+        /*let initial_gen_size = 16;
         let half_gen_size = initial_gen_size / 2;
         for x in -half_gen_size..half_gen_size {
             for y in -half_gen_size..half_gen_size {
@@ -66,7 +66,7 @@ impl State {
                     chunk_manager.load_chunk((x, y, z));
                 }
             }
-        }
+        }*/
 
         let camera =
             camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
@@ -123,6 +123,7 @@ impl State {
 
     pub fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
         let dirty = self.world.chunk_manager.take_dirty_chunks();
+        let chunks_to_unload = self.world.chunk_manager.take_chunks_to_unload();
 
         let mut updated_chunks = Vec::new();
         for pos in dirty {
@@ -132,11 +133,18 @@ impl State {
         }
 
         let mut world_updated = false;
+        
         for updated_chunk in updated_chunks {
             self.render_state
                 .upload_chunk_mesh(updated_chunk.0, updated_chunk.1);
             world_updated = true;
         }
+
+        for pos in chunks_to_unload {
+            self.render_state.unload_chunk_mesh(pos);
+            world_updated = true;
+        }
+
         if (world_updated) {
             self.render_state.update_world_mesh_buffer();
         }
