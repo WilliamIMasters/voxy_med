@@ -1,8 +1,13 @@
 use std::collections::HashMap;
 
-use glam::{ IVec3, Vec3 };
+use glam::{IVec3, Vec3};
 
-use crate::{ block::Block, chunk::{ Chunk, ChunkData }, render::MeshData, world_generator::WorldGenerator };
+use crate::{
+    block::Block,
+    chunk::{Chunk, ChunkData},
+    render::MeshData,
+    world_generator::WorldGenerator,
+};
 
 const CHUNK_BUILD_LIMIT: usize = 16;
 pub struct ChunkManager {
@@ -15,7 +20,13 @@ pub struct ChunkManager {
 
 impl ChunkManager {
     pub fn new(world_generator: WorldGenerator) -> Self {
-        Self { chunks: [].into(), chunk_statuses: [].into(), dirty_chunks: [].into(),  chunks_to_unload:[].into(), world_generator }
+        Self {
+            chunks: [].into(),
+            chunk_statuses: [].into(),
+            dirty_chunks: [].into(),
+            chunks_to_unload: [].into(),
+            world_generator,
+        }
     }
 
     pub fn get_chunk_statuses(&self) -> &HashMap<(i32, i32, i32), ChunkStatus> {
@@ -41,8 +52,15 @@ impl ChunkManager {
         let chunk = self.chunks.get(&pos)?;
         let mesh = chunk.generate_quadgroup(&neighbours);
 
-        let chunk_with_neighbours = ChunkWithNeighbours { center: chunk, neighbours: &neighbours };
-        Some(MeshData::from_quad_groups(&mesh, pos, chunk_with_neighbours))
+        let chunk_with_neighbours = ChunkWithNeighbours {
+            center: chunk,
+            neighbours: &neighbours,
+        };
+        Some(MeshData::from_quad_groups(
+            &mesh,
+            pos,
+            chunk_with_neighbours,
+        ))
         /*let chunk = self.chunks.get_mut(&pos)?;
 
         let mesh = chunk.get_mesh(self); // mutably borrows both chunk + manager
@@ -51,12 +69,30 @@ impl ChunkManager {
 
     fn collect_neighbours(&self, pos: (i32, i32, i32)) -> NeighbourChunks {
         NeighbourChunks {
-            pos_x: self.chunks.get(&(pos.0 + 1, pos.1, pos.2)).map(|c| c.clone_data()),
-            neg_x: self.chunks.get(&(pos.0 - 1, pos.1, pos.2)).map(|c| c.clone_data()),
-            pos_y: self.chunks.get(&(pos.0, pos.1 + 1, pos.2)).map(|c| c.clone_data()),
-            neg_y: self.chunks.get(&(pos.0, pos.1 - 1, pos.2)).map(|c| c.clone_data()),
-            pos_z: self.chunks.get(&(pos.0, pos.1, pos.2 + 1)).map(|c| c.clone_data()),
-            neg_z: self.chunks.get(&(pos.0, pos.1, pos.2 - 1)).map(|c| c.clone_data()),
+            pos_x: self
+                .chunks
+                .get(&(pos.0 + 1, pos.1, pos.2))
+                .map(|c| c.clone_data()),
+            neg_x: self
+                .chunks
+                .get(&(pos.0 - 1, pos.1, pos.2))
+                .map(|c| c.clone_data()),
+            pos_y: self
+                .chunks
+                .get(&(pos.0, pos.1 + 1, pos.2))
+                .map(|c| c.clone_data()),
+            neg_y: self
+                .chunks
+                .get(&(pos.0, pos.1 - 1, pos.2))
+                .map(|c| c.clone_data()),
+            pos_z: self
+                .chunks
+                .get(&(pos.0, pos.1, pos.2 + 1))
+                .map(|c| c.clone_data()),
+            neg_z: self
+                .chunks
+                .get(&(pos.0, pos.1, pos.2 - 1))
+                .map(|c| c.clone_data()),
         }
     }
 
@@ -109,8 +145,27 @@ impl ChunkManager {
         }
     }
 
-    pub fn take_dirty_chunks(&mut self) -> Vec<(i32, i32, i32)> {
-        std::mem::take(&mut self.dirty_chunks)
+    pub fn take_dirty_chunks(&mut self, quantity: usize) -> Vec<(i32, i32, i32)> {
+        //return std::mem::take(&mut self.dirty_chunks);
+
+        if self.dirty_chunks.is_empty() {
+            return Vec::new();
+        }
+
+        if self.dirty_chunks.len() <= quantity {
+            return std::mem::take(&mut self.dirty_chunks);
+        }
+
+        // Otherwise split the vector:
+        let remaining_start = quantity;
+
+        // Take the first N chunks (0..quantity)
+        let taken = self.dirty_chunks[..quantity].to_vec();
+
+        // Leave the rest in `dirty_chunks`
+        self.dirty_chunks = self.dirty_chunks.split_off(remaining_start);
+
+        taken
     }
     pub fn take_chunks_to_unload(&mut self) -> Vec<(i32, i32, i32)> {
         std::mem::take(&mut self.chunks_to_unload)
@@ -120,7 +175,11 @@ impl ChunkManager {
         let local_block_pos = LocalBlockPos::from_global(x, y, z);
 
         // Get the chunk (if it exists)
-        let chunk = match self.get_chunk((local_block_pos.chunk_x, local_block_pos.chunk_y, local_block_pos.chunk_z)) {
+        let chunk = match self.get_chunk((
+            local_block_pos.chunk_x,
+            local_block_pos.chunk_y,
+            local_block_pos.chunk_z,
+        )) {
             Some(c) => c,
             None => {
                 return None;
@@ -134,9 +193,11 @@ impl ChunkManager {
     pub fn set_block_global(&mut self, x: i32, y: i32, z: i32, block: Block) {
         let local_block_pos = LocalBlockPos::from_global(x, y, z);
 
-        let chunk = match
-            self.get_chunk_mut((local_block_pos.chunk_x, local_block_pos.chunk_y, local_block_pos.chunk_z))
-        {
+        let chunk = match self.get_chunk_mut((
+            local_block_pos.chunk_x,
+            local_block_pos.chunk_y,
+            local_block_pos.chunk_z,
+        )) {
             Some(c) => c,
             None => {
                 return;
@@ -148,27 +209,34 @@ impl ChunkManager {
     }
 
     fn block_updated(&mut self, block_pos: &LocalBlockPos) {
-        self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z));
+        self.dirty_chunks
+            .push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z));
 
         // block on x boarder
         if block_pos.local_x == 0 {
-            self.dirty_chunks.push((block_pos.chunk_x - 1, block_pos.chunk_y, block_pos.chunk_z));
+            self.dirty_chunks
+                .push((block_pos.chunk_x - 1, block_pos.chunk_y, block_pos.chunk_z));
         } else if block_pos.local_x == (Chunk::CHUNK_WIDTH as i32) - 1 {
-            self.dirty_chunks.push((block_pos.chunk_x + 1, block_pos.chunk_y, block_pos.chunk_z));
+            self.dirty_chunks
+                .push((block_pos.chunk_x + 1, block_pos.chunk_y, block_pos.chunk_z));
         }
 
         // block on y boarder
         if block_pos.local_y == 0 {
-            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y - 1, block_pos.chunk_z));
+            self.dirty_chunks
+                .push((block_pos.chunk_x, block_pos.chunk_y - 1, block_pos.chunk_z));
         } else if block_pos.local_y == (Chunk::CHUNK_WIDTH as i32) - 1 {
-            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y + 1, block_pos.chunk_z));
+            self.dirty_chunks
+                .push((block_pos.chunk_x, block_pos.chunk_y + 1, block_pos.chunk_z));
         }
 
         // block on x boarder
         if block_pos.local_z == 0 {
-            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z - 1));
+            self.dirty_chunks
+                .push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z - 1));
         } else if block_pos.local_z == (Chunk::CHUNK_WIDTH as i32) - 1 {
-            self.dirty_chunks.push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z + 1));
+            self.dirty_chunks
+                .push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z + 1));
         }
 
         // TODO if x y z == 0 or 15 -> update neigboring chunk
@@ -184,21 +252,20 @@ impl ChunkManager {
 #[derive(PartialEq)]
 pub enum ChunkStatus {
     Loaded,
-    Meshed
+    Meshed,
 }
-
 
 pub struct LocalBlockPos {
     pub chunk_x: i32,
     pub chunk_y: i32,
     pub chunk_z: i32,
     pub chunk_pos: IVec3,
-    
+
     pub local_x: i32,
     pub local_y: i32,
     pub local_z: i32,
     pub local_pos: IVec3,
-    
+
     pub block_i: usize,
 }
 impl LocalBlockPos {
@@ -253,23 +320,59 @@ impl<'a> ChunkWithNeighbours<'a> {
         {
             return self.center.get(x as usize, y as usize, z as usize);
         }*/
-        if x > 0 && x < (Chunk::X as i32) && y > 0 && y < (Chunk::Y as i32) && z > 0 && z < (Chunk::Z as i32) {
+        if x > 0
+            && x < (Chunk::X as i32)
+            && y > 0
+            && y < (Chunk::Y as i32)
+            && z > 0
+            && z < (Chunk::Z as i32)
+        {
             return self.center.get(x as usize, y as usize, z as usize);
         }
         return Block::Empty;
         // ✅ Determine which neighbour to use
         let (nx, ny, nz, chunk_opt): (usize, usize, usize, Option<ChunkData>) = if x < 0 {
-            ((x + (Chunk::X as i32)) as usize, y as usize, z as usize, self.neighbours.neg_x)
+            (
+                (x + (Chunk::X as i32)) as usize,
+                y as usize,
+                z as usize,
+                self.neighbours.neg_x,
+            )
         } else if x >= (Chunk::X as i32) {
-            ((x - (Chunk::X as i32)) as usize, y as usize, z as usize, self.neighbours.pos_x)
+            (
+                (x - (Chunk::X as i32)) as usize,
+                y as usize,
+                z as usize,
+                self.neighbours.pos_x,
+            )
         } else if y < 0 {
-            (x as usize, (y + (Chunk::Y as i32)) as usize, z as usize, self.neighbours.neg_y)
+            (
+                x as usize,
+                (y + (Chunk::Y as i32)) as usize,
+                z as usize,
+                self.neighbours.neg_y,
+            )
         } else if y >= (Chunk::Y as i32) {
-            (x as usize, (y - (Chunk::Y as i32)) as usize, z as usize, self.neighbours.pos_y)
+            (
+                x as usize,
+                (y - (Chunk::Y as i32)) as usize,
+                z as usize,
+                self.neighbours.pos_y,
+            )
         } else if z < 0 {
-            (x as usize, y as usize, (z + (Chunk::Z as i32)) as usize, self.neighbours.neg_z)
+            (
+                x as usize,
+                y as usize,
+                (z + (Chunk::Z as i32)) as usize,
+                self.neighbours.neg_z,
+            )
         } else if z >= (Chunk::Z as i32) {
-            (x as usize, y as usize, (z - (Chunk::Z as i32)) as usize, self.neighbours.pos_z)
+            (
+                x as usize,
+                y as usize,
+                (z - (Chunk::Z as i32)) as usize,
+                self.neighbours.pos_z,
+            )
         } else {
             return Block::Empty; // should never happen
         };

@@ -122,7 +122,7 @@ impl State {
     }
 
     pub fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
-        let dirty = self.world.chunk_manager.take_dirty_chunks();
+        let dirty = self.world.chunk_manager.take_dirty_chunks(16);
         let chunks_to_unload = self.world.chunk_manager.take_chunks_to_unload();
 
         let mut updated_chunks = Vec::new();
