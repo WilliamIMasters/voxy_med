@@ -2,12 +2,13 @@ use std::{any::TypeId, collections::HashMap};
 
 use crate::ecs::{
     component::{Component, Storage},
-    entity::Entity,
+    entity::Entity, resource::Resources,
 };
 
 pub mod component;
 pub mod entity;
 pub mod system;
+pub mod resource;
 
 pub mod components;
 
@@ -17,6 +18,8 @@ pub struct Ecs {
     //pub entities: Vec<entity::Entity>,
     next_entity_id: u32,
     storages: HashMap<TypeId, Box<dyn component::ComponentStorage>>,
+
+    resources: Resources,
     //pub systems: Vec<Box<dyn system::System>>,
 }
 
@@ -25,6 +28,7 @@ impl Ecs {
         Ecs {
             next_entity_id: 1,
             storages: HashMap::new(),
+            resources: Resources::new(),
         }
     }
 
@@ -72,10 +76,7 @@ impl Ecs {
         let type_id = TypeId::of::<T>();
 
         if let Some(storage) = self.storages.get_mut(&type_id) {
-            if let Some(typed_storage) = storage
-                .as_any_mut()
-                .downcast_mut::<Storage<T>>()
-            {
+            if let Some(typed_storage) = storage.as_any_mut().downcast_mut::<Storage<T>>() {
                 let idx = entity.0 as usize;
                 if idx < typed_storage.data.len() {
                     typed_storage.data[idx] = None;
@@ -102,5 +103,36 @@ impl Ecs {
             .downcast_mut::<Storage<T>>()?;
 
         storage.data.get_mut(entity.0 as usize)?.as_mut()
+    }
+
+    pub fn get_entity_with_component<T: Component>(&self) -> Option<Entity> {
+        let type_id = TypeId::of::<T>();
+
+        let storage = self.storages.get(&type_id)?;
+        let typed_storage = storage.as_any().downcast_ref::<Storage<T>>()?;
+
+        for (idx, component_option) in typed_storage.data.iter().enumerate() {
+            if component_option.is_some() {
+                return Some(Entity(idx as u32)); // <-- fixed
+            }
+        }
+
+        None
+    }
+
+    pub fn get_entities_with_component<T: Component>(&self) -> Vec<Entity> {
+        let mut entities = Vec::new();
+
+        if let Some(storage) = self.storages.get(&TypeId::of::<T>()) {
+            if let Some(typed_storage) = storage.as_any().downcast_ref::<Storage<T>>() {
+                for (idx, component_option) in typed_storage.data.iter().enumerate() {
+                    if component_option.is_some() {
+                        entities.push(Entity(idx as u32));
+                    }
+                }
+            }
+        }
+
+        entities
     }
 }
