@@ -35,6 +35,7 @@ mod render;
 mod texture;
 mod world;
 pub mod world_generator;
+mod ecs;
 
 pub struct State {
     render_state: RenderState,
