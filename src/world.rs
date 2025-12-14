@@ -1,19 +1,28 @@
-use cgmath::num_traits::clamp;
-use glam::IVec3;
+use cgmath::{Rad, num_traits::clamp};
+use glam::{IVec3, Vec3};
+use winit::keyboard::KeyCode;
 
 use crate::{
     block::Block,
+    camera::FpsCamera,
     chunk_manager::{ChunkManager, LocalBlockPos},
+    ecs::{
+        Ecs,
+        basic_components::{PlayerTag, Transform, Velocity},
+    },
     engine::{
         input::{InputHandler, WorldInputHandler},
         update::Updateable,
     },
+    fps,
+    input_state::InputState,
     player::{self, Player},
 };
 
 const PLAYER_CHUNK_LOAD_RADIUS: i32 = 8;
 pub struct World {
-    pub player: Player,
+    // pub player: Player,
+    pub ecs: Ecs,
 
     pub chunk_manager: ChunkManager,
 }
@@ -72,33 +81,163 @@ impl InputHandler for World {
         button: winit::event::MouseButton,
         key_state: winit::event::ElementState,
     ) {
-        self.player
-            .handle_mouse_key(&mut self.chunk_manager, button, key_state);
+        self.ecs
+            .resources
+            .get_mut::<InputState>()
+            .unwrap()
+            .handle_mouse_key(button, key_state);
+        //self.player.handle_mouse_key(&mut self.chunk_manager, button, key_state);
     }
 
     fn handle_key(&mut self, key: winit::keyboard::KeyCode, is_pressed: bool) -> bool {
-        self.player
-            .handle_key(&mut self.chunk_manager, key, is_pressed)
+        self.ecs
+            .resources
+            .get_mut::<InputState>()
+            .unwrap()
+            .handle_key(key, is_pressed);
+        //self.player.handle_key(&mut self.chunk_manager, key, is_pressed)
+
+        true
     }
 
     fn handle_mouse_movement(&mut self, mouse_dx: f64, mouse_dy: f64) {
-        self.player
-            .handle_mouse_movement(&mut self.chunk_manager, mouse_dx, mouse_dy)
+        //self.player.handle_mouse_movement(&mut self.chunk_manager, mouse_dx, mouse_dy)
+        self.ecs
+            .resources
+            .get_mut::<InputState>()
+            .unwrap()
+            .mouse_delta = (mouse_dx, mouse_dy);
     }
 }
 
 impl Updateable for World {
     fn update(&mut self, dt: std::time::Duration) {
-        self.player.update(dt);
+        // self.player.update(dt);
 
-        let player_global_pos = self.player.camera.position;
+        fps_controller_system(&mut self.ecs, dt.as_secs_f32());
+
+        let player_global_pos = self
+            .ecs
+            .first_entity_with::<PlayerTag>()
+            .and_then(|player_entity| {
+                self.ecs
+                    .get_component::<Transform>(player_entity)
+                    .map(|transform| transform.position)
+            })
+            .unwrap_or(glam::Vec3::ZERO);
+        println!("Player global position: {:?}", player_global_pos);
+
         let play_chunk_position = LocalBlockPos::from_global_vec3(player_global_pos).chunk_pos;
         //   println!("Player chunk position: {:?}", play_chunk_position);
 
-
-        let required_chunks = self.required_chunks_around_pos(play_chunk_position, PLAYER_CHUNK_LOAD_RADIUS);
+        let required_chunks =
+            self.required_chunks_around_pos(play_chunk_position, PLAYER_CHUNK_LOAD_RADIUS);
 
         self.update_loaded_chunks(required_chunks);
-
     }
 }
+
+pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
+    //
+    // 1. Split ECS
+    //
+    let (resources, components) = ecs.split();
+
+    //
+    // 2. Read input
+    //
+    let input = resources.get::<InputState>().unwrap();
+    let (mouse_dx, mouse_dy) = input.mouse_delta;
+
+    //
+    // 3. Borrow storages immutably
+    //
+    let transform_storage = components.storage::<Transform>().unwrap();
+    let fps_cam_storage = components.storage::<FpsCamera>().unwrap();
+    let velocity_storage = components.storage::<Velocity>().unwrap();
+    let tag_storage = components.storage::<PlayerTag>().unwrap();
+
+    //
+    // 4. Borrow contents mutably/immutably through interior mutability
+    //
+    let mut transforms = transform_storage.data.borrow_mut();
+    let mut fps_cams = fps_cam_storage.data.borrow_mut();
+    let mut velocities = velocity_storage.data.borrow_mut();
+    let tags = tag_storage.data.borrow(); // immutable
+
+    //
+    // 5. Iterate over entities with PlayerTag
+    //
+    for i in 0..tags.len() {
+        if tags[i].is_none() {
+            continue;
+        }
+
+        let transform = match &mut transforms[i] {
+            Some(t) => t,
+            None => continue,
+        };
+
+        let fps_cam = match &mut fps_cams[i] {
+            Some(t) => t,
+            None => continue,
+        };
+
+        let velocity = match &mut velocities[i] {
+            Some(v) => v,
+            None => continue,
+        };
+
+        // ------------ ROTATION ------------
+        let sensitivity = 0.002;
+        transform.rotation.x += mouse_dx as f32 * sensitivity;
+        transform.rotation.y -= mouse_dy as f32 * sensitivity;
+
+        transform.rotation.y = transform.rotation.y.clamp(-1.54, 1.54);
+
+        // ------------ MOVEMENT ------------
+        let yaw = transform.rotation.x;
+        let (sin_y, cos_y) = yaw.sin_cos();
+
+        let forward = Vec3::new(sin_y, 0.0, -cos_y);
+        let right   = Vec3::new(cos_y, 0.0,  sin_y);
+
+        let mut wish = Vec3::ZERO;
+
+        if input.is_down(KeyCode::KeyW) {
+            wish += forward;
+        }
+        if input.is_down(KeyCode::KeyS) {
+            wish -= forward;
+        }
+        if input.is_down(KeyCode::KeyD) {
+            wish += right;
+        }
+        if input.is_down(KeyCode::KeyA) {
+            wish -= right;
+        }
+        if input.is_down(KeyCode::Space) {
+            wish.y += 1.0;
+        }
+        if input.is_down(KeyCode::ShiftLeft) {
+            wish.y -= 1.0;
+        }
+
+        if wish.length_squared() > 0.0 {
+            println!("Wish vector: {:?}", wish);
+            wish = wish.normalize();
+        }
+
+        let speed = 10.0;
+
+        velocity.value = wish * speed;
+
+        transform.position += velocity.value * dt;
+        fps_cam.position = transform.position;
+
+        fps_cam.yaw = Rad(transform.rotation.x);
+        fps_cam.pitch = Rad(transform.rotation.y);
+    }
+}
+
+//Can I get you anything?

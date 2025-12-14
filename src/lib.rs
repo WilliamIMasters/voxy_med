@@ -8,6 +8,10 @@ use winit::{
     window::Window,
 };
 
+use crate::camera::FpsCamera;
+use crate::ecs::Ecs;
+use crate::ecs::basic_components::{PlayerTag, Transform, Velocity};
+use crate::input_state::InputState;
 use crate::{
     camera::Projection,
     chunk_manager::ChunkManager,
@@ -36,6 +40,7 @@ mod texture;
 mod world;
 pub mod world_generator;
 mod ecs;
+mod input_state;
 
 pub struct State {
     render_state: RenderState,
@@ -44,7 +49,6 @@ pub struct State {
     projection: Projection,
 
     debug_options: debug::DebugOptions,
-    background_colour: wgpu::Color,
 
     world: World,
 }
@@ -74,30 +78,37 @@ impl State {
         let projection =
             camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
         let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
-        let player = Player::new(camera, camera_controller);
-
-        let background_colour = wgpu::Color {
-            r: 0.1,
-            g: 0.2,
-            b: 0.3,
-            a: 1.0,
-        };
+        //let player = Player::new(camera, camera_controller);
 
         let debug = DebugOptions::default();
 
+        let mut ecs = Ecs::new();
+
+        let player = ecs.spawn();
+        ecs.add_component(player, camera);
+        ecs.add_component(player, PlayerTag);
+        ecs.add_component(player, Transform::new(0.0, 5.0, 10.0));
+        ecs.add_component(player, Velocity::new());
+
+        ecs.insert_resource(projection);
+        ecs.insert_resource(InputState::new());
+
+
         let world = World {
             chunk_manager,
-            player,
+            ecs,
         };
 
-        match RenderState::new(&window, &world.player.camera, &projection).await {
+        let player_cam = world.ecs.get_component::<FpsCamera>(player).unwrap().clone();
+        let projection_res = world.ecs.resources.get::<Projection>().unwrap();
+
+        match RenderState::new(&window, & player_cam, projection_res).await {
             Ok(render_state) => Ok(Self {
                 render_state,
                 window,
-                projection,
+                projection: projection_res.clone(),
 
                 debug_options: debug,
-                background_colour,
                 world,
             }),
             Err(_) => todo!(),
@@ -189,10 +200,19 @@ impl State {
         //self.camera_controller.update_camera(&mut self.camera, dt);
         self.world.update(dt);
 
+
+        let player_cam = self
+            .world
+            .ecs
+            .get_component::<FpsCamera>(self.world.ecs.first_entity_with::<PlayerTag>().unwrap())
+            .unwrap();
+        //println!("Player position: {:?}", player_cam.position.to_debug_string());
+
+
         if self.debug_options.debug_enabled {
             self.debug_options.update_data(
                 DebugData::PlayerPos,
-                self.world.player.camera.position.to_debug_string(),
+                player_cam.position.to_debug_string(),
             );
             self.debug_options.update_data(
                 DebugData::LoadedChunks,
@@ -202,7 +222,7 @@ impl State {
 
         self.render_state
             .camera_uniform
-            .update_view_proj(&self.world.player.camera, &self.projection);
+            .update_view_proj(&player_cam, &self.projection);
         self.render_state.queue.write_buffer(
             &self.render_state.camera_buffer,
             0,
@@ -361,7 +381,9 @@ impl ApplicationHandler<State> for App {
             DeviceEvent::MouseMotion { delta } => {
                 state.handle_mouse_moved(delta.0, delta.1);
             }
-            _ => {}
+            _ => {
+                state.handle_mouse_moved(0.0,0.0);
+            }
         }
     }
 }

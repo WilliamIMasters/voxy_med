@@ -1,4 +1,4 @@
-use std::{any::TypeId, collections::HashMap};
+use std::{any::TypeId, cell::{Ref, RefMut}, collections::HashMap};
 
 use crate::ecs::{component::Component, entity::{Entity, EntityManager}, resource::ResourceMap, storage::ComponentStore};
 
@@ -41,11 +41,11 @@ impl Ecs {
         self.components.add_component::<T>(entity, component);
     }
 
-    pub fn get_component<T: Component>(&self, entity: Entity) -> Option<&T> {
+    pub fn get_component<T: Component>(&self, entity: Entity) -> Option<Ref<T>> {
         self.components.get_component::<T>(entity)
     }
 
-    pub fn get_component_mut<T: Component>(&mut self, entity: Entity) -> Option<&mut T> {
+    pub fn get_component_mut<T: Component>(&mut self, entity: Entity) -> Option<RefMut<T>> {
         self.components.get_component_mut::<T>(entity)
     }
 

@@ -13,7 +13,7 @@ pub const OPENGL_TO_WGPU_MATRIX: cgmath::Matrix4<f32> = cgmath::Matrix4::from_co
     cgmath::Vector4::new(0.0, 0.0, 0.5, 1.0),
 );
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct FpsCamera {
     pub position: Vec3,
     pub yaw: Rad<f32>,
@@ -80,6 +80,7 @@ impl FpsCamera {
         )
     }*/
 }
+#[derive(Debug, Clone)]
 pub struct Projection {
     aspect: f32,
     fovy: Rad<f32>,
