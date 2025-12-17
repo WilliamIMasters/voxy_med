@@ -1,22 +1,16 @@
-use cgmath::{Rad, num_traits::clamp};
-use glam::{IVec3, Vec3};
+use cgmath::{ Rad, num_traits::clamp };
+use glam::{ IVec3, Vec3 };
 use winit::keyboard::KeyCode;
 
 use crate::{
     block::Block,
     camera::FpsCamera,
-    chunk_manager::{ChunkManager, LocalBlockPos},
-    ecs::{
-        Ecs,
-        basic_components::{PlayerTag, Transform, Velocity},
-    },
-    engine::{
-        input::{InputHandler, WorldInputHandler},
-        update::Updateable,
-    },
+    chunk_manager::{ ChunkManager, LocalBlockPos },
+    ecs::{ Ecs, basic_components::{ PlayerTag, Transform, Velocity } },
+    engine::{ input::{ InputHandler, WorldInputHandler }, update::Updateable },
     fps,
     input_state::InputState,
-    player::{self, Player},
+    player::{ self, Player },
 };
 
 const PLAYER_CHUNK_LOAD_RADIUS: i32 = 8;
@@ -27,41 +21,51 @@ pub struct World {
     pub chunk_manager: ChunkManager,
 }
 
-impl World {
-    pub fn place_block(&mut self, pos: (i32, i32, i32), block: Block) {
-        let (x, y, z) = pos;
-        self.chunk_manager.set_block_global(x, y, z, block);
+impl InputHandler for World {
+    fn handle_mouse_key(&mut self, button: winit::event::MouseButton, key_state: winit::event::ElementState) {
+        self.ecs.resources.get_mut::<InputState>().unwrap().handle_mouse_key(button, key_state);
+        //self.player.handle_mouse_key(&mut self.chunk_manager, button, key_state);
     }
 
-    pub fn remove_block(&mut self, pos: (i32, i32, i32)) {
-        let (x, y, z) = pos;
-        self.chunk_manager.set_block_global(x, y, z, Block::Empty);
+    fn handle_key(&mut self, key: winit::keyboard::KeyCode, is_pressed: bool) -> bool {
+        self.ecs.resources.get_mut::<InputState>().unwrap().handle_key(key, is_pressed);
+        //self.player.handle_key(&mut self.chunk_manager, key, is_pressed)
+
+        true
     }
 
-    fn required_chunks_around_pos(&mut self, pos: IVec3, radius: i32) -> Vec<IVec3> {
-        let min_y = -8;
-        let max_y = 8;
+    fn handle_mouse_movement(&mut self, mouse_dx: f64, mouse_dy: f64) {
+        //self.player.handle_mouse_movement(&mut self.chunk_manager, mouse_dx, mouse_dy)
+        self.ecs.resources.get_mut::<InputState>().unwrap().mouse_delta = (mouse_dx, mouse_dy);
+    }
+}
 
-        let mut needed = Vec::new();
+impl Updateable for World {
+    fn update(&mut self, dt: std::time::Duration) {
+        // self.player.update(dt);
 
-        for x in -radius..=radius {
-            for y in min_y..=max_y {
-                for z in -radius..=radius {
-                    let chunk_pos = IVec3::new(pos.x + x, y, pos.z + z);
-                    //self.chunk_manager.load_chunk_if_not_loaded(chunk_pos);
-                    needed.push(chunk_pos);
-                }
-            }
-        }
-        needed
+        fps_controller_system(&mut self.ecs, dt.as_secs_f32());
+        load_chunks_around_player_system(&mut self.ecs, dt.as_secs_f32(), &mut self.chunk_manager);
+
+        self.ecs.resources.get_mut::<InputState>().unwrap().mouse_delta = (0.0,0.0);
+    }
+}
+
+pub fn load_chunks_around_player_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut ChunkManager) {
+    let player_global_pos = ecs
+        .first_entity_with::<PlayerTag>()
+        .and_then(|player_entity| { ecs.get_component::<Transform>(player_entity).map(|transform| transform.position) })
+        .unwrap_or(glam::Vec3::ZERO);
+
+    let play_chunk_position = LocalBlockPos::from_global_vec3(player_global_pos).chunk_pos;
+
+    let required_chunks = ChunkManager::required_chunks_around_pos(play_chunk_position, PLAYER_CHUNK_LOAD_RADIUS);
+
+    for chunk_pos in required_chunks {
+        chunk_manager.load_chunk_if_not_loaded(&chunk_pos);
     }
 
-    pub fn update_loaded_chunks(&mut self, required_chunks: Vec<IVec3>) {
-        for chunk_pos in required_chunks {
-            self.chunk_manager.load_chunk_if_not_loaded(&chunk_pos);
-        }
-
-        /*let existing = self.chunk_manager.get_chunk_statuses();
+    /*let existing = self.chunk_manager.get_chunk_statuses();
 
         for pos in existing {
             let chunk_pos = IVec3::new(pos.0.0, pos.0.1, pos.0.2);
@@ -72,69 +76,6 @@ impl World {
             //clear mesh
             self.chunk_manager.unload_chunk((chunk_pos.x));
         }*/
-    }
-}
-
-impl InputHandler for World {
-    fn handle_mouse_key(
-        &mut self,
-        button: winit::event::MouseButton,
-        key_state: winit::event::ElementState,
-    ) {
-        self.ecs
-            .resources
-            .get_mut::<InputState>()
-            .unwrap()
-            .handle_mouse_key(button, key_state);
-        //self.player.handle_mouse_key(&mut self.chunk_manager, button, key_state);
-    }
-
-    fn handle_key(&mut self, key: winit::keyboard::KeyCode, is_pressed: bool) -> bool {
-        self.ecs
-            .resources
-            .get_mut::<InputState>()
-            .unwrap()
-            .handle_key(key, is_pressed);
-        //self.player.handle_key(&mut self.chunk_manager, key, is_pressed)
-
-        true
-    }
-
-    fn handle_mouse_movement(&mut self, mouse_dx: f64, mouse_dy: f64) {
-        //self.player.handle_mouse_movement(&mut self.chunk_manager, mouse_dx, mouse_dy)
-        self.ecs
-            .resources
-            .get_mut::<InputState>()
-            .unwrap()
-            .mouse_delta = (mouse_dx, mouse_dy);
-    }
-}
-
-impl Updateable for World {
-    fn update(&mut self, dt: std::time::Duration) {
-        // self.player.update(dt);
-
-        fps_controller_system(&mut self.ecs, dt.as_secs_f32());
-
-        let player_global_pos = self
-            .ecs
-            .first_entity_with::<PlayerTag>()
-            .and_then(|player_entity| {
-                self.ecs
-                    .get_component::<Transform>(player_entity)
-                    .map(|transform| transform.position)
-            })
-            .unwrap_or(glam::Vec3::ZERO);
-        println!("Player global position: {:?}", player_global_pos);
-
-        let play_chunk_position = LocalBlockPos::from_global_vec3(player_global_pos).chunk_pos;
-        //   println!("Player chunk position: {:?}", play_chunk_position);
-
-        let required_chunks =
-            self.required_chunks_around_pos(play_chunk_position, PLAYER_CHUNK_LOAD_RADIUS);
-
-        self.update_loaded_chunks(required_chunks);
-    }
 }
 
 pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
@@ -175,23 +116,29 @@ pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
 
         let transform = match &mut transforms[i] {
             Some(t) => t,
-            None => continue,
+            None => {
+                continue;
+            }
         };
 
         let fps_cam = match &mut fps_cams[i] {
             Some(t) => t,
-            None => continue,
+            None => {
+                continue;
+            }
         };
 
         let velocity = match &mut velocities[i] {
             Some(v) => v,
-            None => continue,
+            None => {
+                continue;
+            }
         };
 
         // ------------ ROTATION ------------
         let sensitivity = 0.002;
-        transform.rotation.x += mouse_dx as f32 * sensitivity;
-        transform.rotation.y -= mouse_dy as f32 * sensitivity;
+        transform.rotation.x += (mouse_dx as f32) * sensitivity;
+        transform.rotation.y -= (mouse_dy as f32) * sensitivity;
 
         transform.rotation.y = transform.rotation.y.clamp(-1.54, 1.54);
 
@@ -200,7 +147,7 @@ pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
         let (sin_y, cos_y) = yaw.sin_cos();
 
         let forward = Vec3::new(sin_y, 0.0, -cos_y);
-        let right   = Vec3::new(cos_y, 0.0,  sin_y);
+        let right = Vec3::new(cos_y, 0.0, sin_y);
 
         let mut wish = Vec3::ZERO;
 
@@ -239,5 +186,3 @@ pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
         fps_cam.pitch = Rad(transform.rotation.y);
     }
 }
-
-//Can I get you anything?

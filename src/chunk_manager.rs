@@ -247,6 +247,24 @@ impl ChunkManager {
         self.chunk_statuses.insert(pos, ChunkStatus::Loaded);
         self.chunks_to_unload.push(pos);
     }
+
+    pub fn required_chunks_around_pos(pos: IVec3, radius: i32) -> Vec<IVec3> {
+        let min_y = -8;
+        let max_y = 8;
+
+        let mut needed = Vec::new();
+
+        for x in -radius..=radius {
+            for y in min_y..=max_y {
+                for z in -radius..=radius {
+                    let chunk_pos = IVec3::new(pos.x + x, y, pos.z + z);
+                    //self.chunk_manager.load_chunk_if_not_loaded(chunk_pos);
+                    needed.push(chunk_pos);
+                }
+            }
+        }
+        needed
+    }
 }
 
 #[derive(PartialEq)]
