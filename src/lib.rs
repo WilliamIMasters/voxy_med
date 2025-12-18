@@ -41,6 +41,7 @@ mod world;
 pub mod world_generator;
 mod ecs;
 mod input_state;
+mod mesher;
 
 pub struct State {
     render_state: RenderState,

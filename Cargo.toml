@@ -20,6 +20,8 @@ egui-wgpu = "0.33.0"
 egui-winit = "0.33.0"
 strum = "0.27.2"
 strum_macros = "0.27.2"
+crossbeam = "0.8.4"
+crossbeam-channel = "0.5.15"
 
 [build-dependencies]
 anyhow = "1.0"

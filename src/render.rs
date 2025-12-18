@@ -582,6 +582,7 @@ impl RenderState {
             );
         }
     }
+    
     fn end_frame(&mut self, encoder: wgpu::CommandEncoder, output: SurfaceTexture) {
         self.queue.submit(std::iter::once(encoder.finish()));
         output.present();

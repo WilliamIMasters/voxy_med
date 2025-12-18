@@ -171,7 +171,6 @@ pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
         }
 
         if wish.length_squared() > 0.0 {
-            println!("Wish vector: {:?}", wish);
             wish = wish.normalize();
         }
 
