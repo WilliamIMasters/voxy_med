@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use glam::{IVec3, Vec3};
 
@@ -50,11 +50,11 @@ impl ChunkManager {
     pub fn build_chunk_mesh(&mut self, pos: (i32, i32, i32)) -> Option<MeshData> {
         let neighbours = self.collect_neighbours(pos);
         let chunk = self.chunks.get(&pos)?;
-        let mesh = chunk.generate_quadgroup(&neighbours);
+        let mesh = chunk.data.generate_quadgroup(&neighbours);
 
         let chunk_with_neighbours = ChunkWithNeighbours {
-            center: chunk,
-            neighbours: &neighbours,
+            center: chunk.data.clone(),
+            neighbours: neighbours,
         };
         Some(MeshData::from_quad_groups(
             &mesh,
@@ -67,32 +67,26 @@ impl ChunkManager {
         Some(MeshData::from_quad_groups(mesh, pos))*/
     }
 
-    fn collect_neighbours(&self, pos: (i32, i32, i32)) -> NeighbourChunks {
+    pub fn collect_neighbours(&self, pos: (i32, i32, i32)) -> NeighbourChunks {
         NeighbourChunks {
             pos_x: self
                 .chunks
-                .get(&(pos.0 + 1, pos.1, pos.2))
-                .map(|c| c.clone_data()),
+                .get(&(pos.0 + 1, pos.1, pos.2)).map(|c| c.data.clone()),
             neg_x: self
                 .chunks
-                .get(&(pos.0 - 1, pos.1, pos.2))
-                .map(|c| c.clone_data()),
+                .get(&(pos.0 - 1, pos.1, pos.2)).map(|c| c.data.clone()),
             pos_y: self
                 .chunks
-                .get(&(pos.0, pos.1 + 1, pos.2))
-                .map(|c| c.clone_data()),
+                .get(&(pos.0, pos.1 + 1, pos.2)).map(|c| c.data.clone()),
             neg_y: self
                 .chunks
-                .get(&(pos.0, pos.1 - 1, pos.2))
-                .map(|c| c.clone_data()),
+                .get(&(pos.0, pos.1 - 1, pos.2)).map(|c| c.data.clone()),
             pos_z: self
                 .chunks
-                .get(&(pos.0, pos.1, pos.2 + 1))
-                .map(|c| c.clone_data()),
+                .get(&(pos.0, pos.1, pos.2 + 1)).map(|c| c.data.clone()),
             neg_z: self
                 .chunks
-                .get(&(pos.0, pos.1, pos.2 - 1))
-                .map(|c| c.clone_data()),
+                .get(&(pos.0, pos.1, pos.2 - 1)).map(|c| c.data.clone()),
         }
     }
 
@@ -122,7 +116,8 @@ impl ChunkManager {
         }
 
         let mut new_chunk = Chunk::new(pos);
-        self.world_generator.generate_chunk(pos, &mut new_chunk);
+        // self.world_generator.generate_chunk(pos, &mut new_chunk);
+        new_chunk.data = Arc::new(self.world_generator.generate_chunk_data(pos));
         self.chunks.insert(pos, new_chunk);
         self.chunk_statuses.insert(pos, ChunkStatus::Loaded);
 
@@ -321,12 +316,12 @@ impl LocalBlockPos {
     }
 }
 
-pub struct ChunkWithNeighbours<'a> {
-    pub center: &'a Chunk,
-    pub neighbours: &'a NeighbourChunks,
+pub struct ChunkWithNeighbours {
+    pub center: Arc<ChunkData>,
+    pub neighbours:NeighbourChunks,
 }
-impl<'a> ChunkWithNeighbours<'a> {
-    pub fn new(center: &'a Chunk, neighbours: &'a NeighbourChunks) -> Self {
+impl ChunkWithNeighbours {
+    pub fn new(center: Arc<ChunkData>, neighbours: NeighbourChunks) -> Self {
         Self { center, neighbours }
     }
 
@@ -349,7 +344,7 @@ impl<'a> ChunkWithNeighbours<'a> {
         }
         return Block::Empty;
         // ✅ Determine which neighbour to use
-        let (nx, ny, nz, chunk_opt): (usize, usize, usize, Option<ChunkData>) = if x < 0 {
+        /*let (nx, ny, nz, chunk_opt): (usize, usize, usize, Option<ChunkData>) = if x < 0 {
             (
                 (x + (Chunk::X as i32)) as usize,
                 y as usize,
@@ -400,15 +395,15 @@ impl<'a> ChunkWithNeighbours<'a> {
             neighbour.get(nx, ny, nz)
         } else {
             Block::Empty
-        }
+        }*/
     }
 }
 
 pub struct NeighbourChunks {
-    pub pos_x: Option<ChunkData>,
-    pub neg_x: Option<ChunkData>,
-    pub pos_y: Option<ChunkData>,
-    pub neg_y: Option<ChunkData>,
-    pub pos_z: Option<ChunkData>,
-    pub neg_z: Option<ChunkData>,
+    pub pos_x: Option<Arc<ChunkData>>,
+    pub neg_x: Option<Arc<ChunkData>>,
+    pub pos_y: Option<Arc<ChunkData>>,
+    pub neg_y: Option<Arc<ChunkData>>,
+    pub pos_z: Option<Arc<ChunkData>>,
+    pub neg_z: Option<Arc<ChunkData>>,
 }

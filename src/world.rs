@@ -36,7 +36,10 @@ impl InputHandler for World {
 
     fn handle_mouse_movement(&mut self, mouse_dx: f64, mouse_dy: f64) {
         //self.player.handle_mouse_movement(&mut self.chunk_manager, mouse_dx, mouse_dy)
-        self.ecs.resources.get_mut::<InputState>().unwrap().mouse_delta = (mouse_dx, mouse_dy);
+        let input_state = self.ecs.resources.get_mut::<InputState>().unwrap();
+        input_state.mouse_delta.0 += mouse_dx;
+        input_state.mouse_delta.1 += mouse_dy;
+        // self.ecs.resources.get_mut::<InputState>().unwrap().mouse_delta = (mouse_dx, mouse_dy);
     }
 }
 

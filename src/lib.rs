@@ -1,3 +1,5 @@
+use crossbeam_channel::unbounded;
+use glam::IVec3;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::{
@@ -12,6 +14,7 @@ use crate::camera::FpsCamera;
 use crate::ecs::Ecs;
 use crate::ecs::basic_components::{PlayerTag, Transform, Velocity};
 use crate::input_state::InputState;
+use crate::mesher::{MeshJob, mesh_worker};
 use crate::{
     camera::Projection,
     chunk_manager::ChunkManager,
@@ -31,17 +34,17 @@ mod camera;
 pub mod chunk;
 mod chunk_manager;
 mod debug;
+mod ecs;
 mod engine;
 mod fps;
 mod gui;
+mod input_state;
+mod mesher;
 mod player;
 mod render;
 mod texture;
 mod world;
 pub mod world_generator;
-mod ecs;
-mod input_state;
-mod mesher;
 
 pub struct State {
     render_state: RenderState,
@@ -50,6 +53,9 @@ pub struct State {
     projection: Projection,
 
     debug_options: debug::DebugOptions,
+
+    mesh_job_sender: crossbeam_channel::Sender<mesher::MeshJob>,
+    mesh_job_receiver: crossbeam_channel::Receiver<mesher::MeshResult>,
 
     world: World,
 }
@@ -94,16 +100,23 @@ impl State {
         ecs.insert_resource(projection);
         ecs.insert_resource(InputState::new());
 
+        let world = World { chunk_manager, ecs };
 
-        let world = World {
-            chunk_manager,
-            ecs,
-        };
-
-        let player_cam = world.ecs.get_component::<FpsCamera>(player).unwrap().clone();
+        let player_cam = world
+            .ecs
+            .get_component::<FpsCamera>(player)
+            .unwrap()
+            .clone();
         let projection_res = world.ecs.resources.get::<Projection>().unwrap();
 
-        match RenderState::new(&window, & player_cam, projection_res).await {
+        let (mesh_job_tx, mesh_job_rx) = unbounded();
+        let (mesh_result_tx, mesh_result_rx) = unbounded();
+
+        std::thread::spawn(move || {
+            mesh_worker(mesh_job_rx, mesh_result_tx);
+        });
+
+        match RenderState::new(&window, &player_cam, projection_res).await {
             Ok(render_state) => Ok(Self {
                 render_state,
                 window,
@@ -111,6 +124,8 @@ impl State {
 
                 debug_options: debug,
                 world,
+                mesh_job_sender: mesh_job_tx,
+                mesh_job_receiver: mesh_result_rx,
             }),
             Err(_) => todo!(),
         }
@@ -136,17 +151,38 @@ impl State {
 
     pub fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
         let dirty = self.world.chunk_manager.take_dirty_chunks(16);
-        let chunks_to_unload = self.world.chunk_manager.take_chunks_to_unload();
+        //let chunks_to_unload = self.world.chunk_manager.take_chunks_to_unload();
 
-        let mut updated_chunks = Vec::new();
+        //let mut updated_chunks = Vec::new();
         for pos in dirty {
-            if let Some(mesh_data) = self.world.chunk_manager.build_chunk_mesh(pos) {
+            let chunk = self.world.chunk_manager.get_chunk(pos).unwrap();
+            let neighbours = self.world.chunk_manager.collect_neighbours(pos);
+
+            let _ = self.mesh_job_sender.send(MeshJob {
+                chunk_pos: IVec3::new(pos.0, pos.1, pos.2),
+                chunk: chunk.data.clone(),
+                neighbours: neighbours,
+            });
+
+            /*if let Some(mesh_data) = self.world.chunk_manager.build_chunk_mesh(pos) {
                 updated_chunks.push((pos, mesh_data));
-            }
+            }*/
         }
 
         let mut world_updated = false;
-        
+        while let Ok(result) = self.mesh_job_receiver.try_recv() {
+            self.render_state.upload_chunk_mesh(
+                (result.chunk_pos.x, result.chunk_pos.y, result.chunk_pos.z),
+                result.mesh,
+            );
+            world_updated = true;
+        }
+        if (world_updated) {
+            self.render_state.update_world_mesh_buffer();
+        }
+
+        /* let mut world_updated = false;
+
         for updated_chunk in updated_chunks {
             self.render_state
                 .upload_chunk_mesh(updated_chunk.0, updated_chunk.1);
@@ -160,7 +196,7 @@ impl State {
 
         if (world_updated) {
             self.render_state.update_world_mesh_buffer();
-        }
+        } */
         self.window.request_redraw();
 
         self.render_state
@@ -201,7 +237,6 @@ impl State {
         //self.camera_controller.update_camera(&mut self.camera, dt);
         self.world.update(dt);
 
-
         let player_cam = self
             .world
             .ecs
@@ -209,12 +244,9 @@ impl State {
             .unwrap();
         //println!("Player position: {:?}", player_cam.position.to_debug_string());
 
-
         if self.debug_options.debug_enabled {
-            self.debug_options.update_data(
-                DebugData::PlayerPos,
-                player_cam.position.to_debug_string(),
-            );
+            self.debug_options
+                .update_data(DebugData::PlayerPos, player_cam.position.to_debug_string());
             self.debug_options.update_data(
                 DebugData::LoadedChunks,
                 self.world.chunk_manager.loaded_chunk_count().to_string(),
@@ -378,14 +410,19 @@ impl ApplicationHandler<State> for App {
                 return;
             }
         };
-        match event {
+
+        if let DeviceEvent::MouseMotion { delta } = event {
+            state.handle_mouse_moved(delta.0, delta.1);
+        }
+
+        /*match event {
             DeviceEvent::MouseMotion { delta } => {
                 state.handle_mouse_moved(delta.0, delta.1);
             }
             _ => {
                 state.handle_mouse_moved(0.0,0.0);
             }
-        }
+        }*/
     }
 }
 

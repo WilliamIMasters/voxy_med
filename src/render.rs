@@ -5,12 +5,7 @@ use wgpu::{Color, SurfaceTarget, SurfaceTexture, util::DeviceExt};
 use winit::window::Window;
 
 use crate::{
-    camera::{CameraUniform, FpsCamera, Projection},
-    chunk::QuadGroups,
-    chunk_manager::ChunkWithNeighbours,
-    debug::{DebugData, DebugOptions},
-    gui::{EguiRenderer, debug_gui},
-    texture, world,
+    camera::{CameraUniform, FpsCamera, Projection}, chunk::QuadGroups, chunk_manager::ChunkWithNeighbours, debug::{DebugData, DebugOptions}, gui::{EguiRenderer, debug_gui}, mesher, texture, world
 };
 
 pub struct RenderState {

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use glam::{ IVec2, IVec3 };
 use noise::{ NoiseFn, Perlin };
-use crate::{ block::Block, chunk::Chunk, chunk_manager::ChunkManager };
+use crate::{ block::Block, chunk::{Chunk, ChunkData}, chunk_manager::ChunkManager };
 
 #[derive(Clone)]
 pub struct WorldGenProperties {
@@ -64,9 +64,9 @@ impl WorldGenerator {
         }
     }
 
-    pub fn generate_chunk(&mut self, chunk_pos: (i32, i32, i32), chunk: &mut Chunk) {
+    pub fn generate_chunk_data(&mut self, chunk_pos: (i32, i32, i32)) -> ChunkData {
         let pos = IVec3::new(chunk_pos.0, chunk_pos.1, chunk_pos.2);
-        self.generator.generate_chunk(chunk, pos);
+        self.generator.generate_chunk( pos)
     }
 }
 
@@ -161,7 +161,7 @@ impl WorldGenerator {
 }*/
 
 pub trait WorldGenStep {
-    fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties);
+    fn apply(&self, chunk: &mut ChunkData, chunk_pos: IVec3, props: &mut WorldGenProperties);
     fn get_name(&self) -> &'static str {
         return std::any::type_name::<Self>();
     }
@@ -181,10 +181,12 @@ impl CompositeGenerator {
         self
     }
 
-    pub fn generate_chunk(&mut self, chunk: &mut Chunk, chunk_pos: IVec3) {
+    pub fn generate_chunk(&mut self, chunk_pos: IVec3) -> ChunkData {
+        let mut chunk_data = ChunkData::default();
         for step in &self.steps {
-            step.apply(chunk, chunk_pos, &mut self.props);
+            step.apply(&mut chunk_data, chunk_pos, &mut self.props);
         }
+        chunk_data
     }
 }
 
@@ -195,7 +197,7 @@ impl TerrainGenerator {
     }
 }
 impl WorldGenStep for TerrainGenerator {
-    fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties) {
+    fn apply(&self, chunk: &mut ChunkData, chunk_pos: IVec3, props: &mut WorldGenProperties) {
         let chunk_size = Chunk::CHUNK_WIDTH;
         let world_y = chunk_pos.y * (chunk_size as i32);
 
@@ -214,13 +216,13 @@ impl WorldGenStep for TerrainGenerator {
                     let i = Chunk::linearize(x, y, z);
 
                     if wy == height {
-                        chunk.data.blocks[i] = Block::dirt();
+                        chunk.blocks[i] = Block::dirt();
                     } else if wy < height {
                         // Underground
-                        chunk.data.blocks[i] = Block::stone();
+                        chunk.blocks[i] = Block::stone();
                     } else {
                         // Above ground/sea
-                        chunk.data.blocks[i] = Block::Empty;
+                        chunk.blocks[i] = Block::Empty;
                     }
                 }
             }
@@ -235,7 +237,7 @@ impl WaterGenerator {
     }
 }
 impl WorldGenStep for WaterGenerator {
-    fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties) {
+    fn apply(&self, chunk: &mut ChunkData, chunk_pos: IVec3, props: &mut WorldGenProperties) {
         let chunk_size = Chunk::CHUNK_WIDTH;
         let world_y = chunk_pos.y * (chunk_size as i32);
 
@@ -245,8 +247,8 @@ impl WorldGenStep for WaterGenerator {
                     let wy = world_y + (y as i32);
                     let i = Chunk::linearize(x, y, z);
 
-                    if wy <= props.sea_level && chunk.data.blocks[i] == Block::Empty {
-                        chunk.data.blocks[i] = Block::water();
+                    if wy <= props.sea_level && chunk.blocks[i] == Block::Empty {
+                        chunk.blocks[i] = Block::water();
                     }
                 }
             }
@@ -261,7 +263,7 @@ impl TopGrassGenerator {
     }
 }
 impl WorldGenStep for TopGrassGenerator {
-    fn apply(&self, chunk: &mut Chunk, chunk_pos: IVec3, props: &mut WorldGenProperties) {
+    fn apply(&self, chunk: &mut ChunkData, chunk_pos: IVec3, props: &mut WorldGenProperties) {
         let chunk_size = Chunk::CHUNK_WIDTH;
         let world_y = chunk_pos.y * (chunk_size as i32);
 
@@ -283,8 +285,8 @@ impl WorldGenStep for TopGrassGenerator {
                     let i = Chunk::linearize(x, ly, z);
                     // Only convert dirt→grass
                     //let block_above = chunk_manager.get_block_global(wx,height+1, wz);
-                    if chunk.data.blocks[i] == Block::dirt() && height >= sea_level {
-                        chunk.data.blocks[i] = Block::grass();
+                    if chunk.blocks[i] == Block::dirt() && height >= sea_level {
+                        chunk.blocks[i] = Block::grass();
                     }
                 }
             }

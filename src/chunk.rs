@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use glam::{IVec3, Vec3};
 
@@ -9,12 +9,9 @@ use crate::{
 
 pub struct Chunk {
     pos: (i32, i32, i32),
-    // blocks: Box<[Block; 16 * 16 * 16]>,
-    pub data: Box<ChunkData>,
-    mesh: Option<QuadGroups>,
+    pub data: Arc<ChunkData>,
 }
 
-#[derive(Copy, Clone)]
 pub struct ChunkData {
     pub blocks: [Block; 16 * 16 * 16],
 }
@@ -22,6 +19,10 @@ impl ChunkData {
     pub fn get(&self, x: usize, y: usize, z: usize) -> Block {
         let index = x + y * 16 + z * 16 * 16;
         self.blocks[index]
+    }
+
+    pub fn generate_quadgroup(&self, neighbours: &NeighbourChunks) -> QuadGroups{
+        simple_mesh(&self, neighbours)
     }
 }
 impl Default for ChunkData {
@@ -39,11 +40,7 @@ impl Chunk {
 
     pub fn new(pos: (i32, i32, i32)) -> Self {
         //Self { pos, blocks: Box::new([Block::default(); 16 * 16 * 16]), mesh: None }
-        Self { pos, data: Box::new(ChunkData::default()), mesh: None }
-    }
-
-    pub fn is_meshed(&self) -> bool {
-        self.mesh.is_some()
+        Self { pos, data: Arc::new(ChunkData::default()) }
     }
 
     fn size() -> usize {
@@ -73,7 +70,7 @@ impl Chunk {
         return self.data.blocks[i];
     }
 
-    pub fn generate_data(&mut self) {
+    /*pub fn generate_data(&mut self) {
         match (self.pos.0 + self.pos.1 + self.pos.2) % 3 {
             0 => generate_pyramid(self),
             1 => generate_pyramid2(self),
@@ -81,22 +78,24 @@ impl Chunk {
             _ => generate_as_flat(self),
         }
         //generate_pyramid(self);
-    }
+    }*/
 
     pub fn clone_data(&self) -> ChunkData {
         ChunkData { blocks: self.data.blocks.clone() }
     }
 
     pub fn set_block(&mut self, i: usize, block: Block) {
-        self.data.blocks[i] = block;
+        // self.data.blocks[i] = block;
+        let mut data = self.clone_data();
+        data.blocks[i] = block;
+        self.data = Arc::new(data);
+        
     }
 
 }
 
 impl Chunk {
-    pub fn generate_quadgroup(&self, neighbours: &NeighbourChunks) -> QuadGroups{
-        simple_mesh(&self, neighbours)
-    }
+    
 
     /*pub fn get_mesh(&mut self, neighbours: &NeighbourChunks) -> &QuadGroups {
         if self.mesh.is_none() {
@@ -109,7 +108,7 @@ impl Chunk {
     }*/
 }
 
-fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: &NeighbourChunks) -> [Block; 6] {
+fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &ChunkData, neighbours: &NeighbourChunks) -> [Block; 6] {
     /*let x = pos.0;
     let y = pos.1;
     let z = pos.2;
@@ -195,7 +194,7 @@ fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &Chunk, neighbours: 
     neighbors
 }
 
-pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
+pub fn simple_mesh(chunk_data: &ChunkData, neighbours: &NeighbourChunks) -> QuadGroups {
     assert!(Chunk::X >= 2);
     assert!(Chunk::Y >= 2);
     assert!(Chunk::Z >= 2);
@@ -206,14 +205,14 @@ pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
         let (x, y, z) = Chunk::delinearize(i);
 
         //if x > 0 && x < Chunk::X - 1 && y > 0 && y < Chunk::Y - 1 && z > 0 && z < Chunk::Z - 1 {
-        let voxel = chunk.get(x, y, z);
+        let voxel = chunk_data.get(x, y, z);
 
         match voxel.visibility() {
             BlockVisability::Empty => {
                 continue;
             }
             visibility => {
-                let neighbors = get_neigboring_blocks((x, y, z), chunk, neighbours);
+                let neighbors = get_neigboring_blocks((x, y, z), chunk_data, neighbours);
 
                 for (i, neighbor) in neighbors.into_iter().enumerate() {
                     let other = neighbor.visibility();
@@ -244,7 +243,7 @@ pub fn simple_mesh(chunk: &Chunk, neighbours: &NeighbourChunks) -> QuadGroups {
     buffer
 }
 
-fn generate_as_flat(chunk: &mut Chunk) {
+/*fn generate_as_flat(chunk: &mut Chunk) {
     let size = Chunk::CHUNK_WIDTH as i32;
     let y = 1;
     for x in 0..size {
@@ -254,9 +253,9 @@ fn generate_as_flat(chunk: &mut Chunk) {
             chunk.data.blocks[i] = voxel;
         }
     }
-}
+}*/
 
-pub fn generate_pyramid2(chunk: &mut Chunk) {
+/*pub fn generate_pyramid2(chunk: &mut Chunk) {
     let size = Chunk::CHUNK_WIDTH; // Assuming `side()` returns the width (e.g., 16)
     let center_x = (size as i32) / 2;
     let center_z = (size as i32) / 2;
@@ -279,9 +278,9 @@ pub fn generate_pyramid2(chunk: &mut Chunk) {
             }
         }
     }
-}
+}*/
 
-pub fn generate_pyramid(chunk: &mut Chunk) {
+/*pub fn generate_pyramid(chunk: &mut Chunk) {
     let size = Chunk::CHUNK_WIDTH as i32; // e.g., 16
     let center_x = size / 2;
     let center_z = size / 2;
@@ -309,7 +308,7 @@ pub fn generate_pyramid(chunk: &mut Chunk) {
             break;
         }
     }
-}
+}*/
 
 // Move to Quad file
 #[derive(Copy, Clone, Debug)]
@@ -320,7 +319,7 @@ pub struct Quad {
     pub height: u32,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct QuadGroups {
     pub groups: [Vec<Quad>; 6],
 }
