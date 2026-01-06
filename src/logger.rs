@@ -1,3 +1,3 @@
-pub fn Log(msg: String) {
-   println!(msg);
+pub fn log(msg: String) {
+   println!("{}", msg);
 }

@@ -1,28 +1,27 @@
 use crossbeam_channel::unbounded;
 use glam::IVec3;
+use log::{ Log, logger };
+use std::fmt::format;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{ Duration, Instant };
 use winit::{
     application::ApplicationHandler,
     event::*,
-    event_loop::{ActiveEventLoop, EventLoop},
-    keyboard::{KeyCode, PhysicalKey},
+    event_loop::{ ActiveEventLoop, EventLoop },
+    keyboard::{ KeyCode, PhysicalKey },
     window::Window,
 };
 
 use crate::camera::FpsCamera;
 use crate::ecs::Ecs;
-use crate::ecs::basic_components::{PlayerTag, Transform, Velocity};
+use crate::ecs::basic_components::{ PlayerTag, Transform, Velocity };
 use crate::input_state::InputState;
-use crate::mesher::{MeshJob, mesh_worker};
+use crate::mesher::{ MeshJob, mesh_worker };
 use crate::{
     camera::Projection,
     chunk_manager::ChunkManager,
-    debug::{DebugData, DebugOptions, ToDebugString},
-    engine::{
-        input::{InputHandler, WorldInputHandler},
-        update::Updateable,
-    },
+    debug::{ DebugData, DebugOptions, ToDebugString },
+    engine::{ input::{ InputHandler, WorldInputHandler }, update::Updateable },
     player::Player,
     render::RenderState,
     world::World,
@@ -45,6 +44,7 @@ mod render;
 mod texture;
 mod world;
 pub mod world_generator;
+mod logger;
 
 pub struct State {
     render_state: RenderState,
@@ -80,10 +80,8 @@ impl State {
             }
         }*/
 
-        let camera =
-            camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
-        let projection =
-            camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
+        let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
+        let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
         let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
         //let player = Player::new(camera, camera_controller);
 
@@ -102,11 +100,7 @@ impl State {
 
         let world = World { chunk_manager, ecs };
 
-        let player_cam = world
-            .ecs
-            .get_component::<FpsCamera>(player)
-            .unwrap()
-            .clone();
+        let player_cam = world.ecs.get_component::<FpsCamera>(player).unwrap().clone();
         let projection_res = world.ecs.resources.get::<Projection>().unwrap();
 
         let (mesh_job_tx, mesh_job_rx) = unbounded();
@@ -117,16 +111,17 @@ impl State {
         });
 
         match RenderState::new(&window, &player_cam, projection_res).await {
-            Ok(render_state) => Ok(Self {
-                render_state,
-                window,
-                projection: projection_res.clone(),
+            Ok(render_state) =>
+                Ok(Self {
+                    render_state,
+                    window,
+                    projection: projection_res.clone(),
 
-                debug_options: debug,
-                world,
-                mesh_job_sender: mesh_job_tx,
-                mesh_job_receiver: mesh_result_rx,
-            }),
+                    debug_options: debug,
+                    world,
+                    mesh_job_sender: mesh_job_tx,
+                    mesh_job_receiver: mesh_result_rx,
+                }),
             Err(_) => todo!(),
         }
     }
@@ -137,70 +132,72 @@ impl State {
 
             self.render_state.config.width = width;
             self.render_state.config.height = height;
-            self.render_state
-                .surface
-                .configure(&self.render_state.device, &self.render_state.config);
+            self.render_state.surface.configure(&self.render_state.device, &self.render_state.config);
             self.render_state.is_surface_configured = true;
             self.render_state.depth_texture = texture::Texture::create_depth_texture(
                 &self.render_state.device,
                 &self.render_state.config,
-                "depth_texture",
+                "depth_texture"
             );
         }
     }
 
     pub fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
-        let dirty = self.world.chunk_manager.take_dirty_chunks(16);
-        //let chunks_to_unload = self.world.chunk_manager.take_chunks_to_unload();
+        let dirty = self.world.chunk_manager.take_dirty_chunks(8);
 
-        //let mut updated_chunks = Vec::new();
         for pos in dirty {
-            let chunk = self.world.chunk_manager.get_chunk(pos).unwrap();
+            let Some(chunk) = self.world.chunk_manager.get_chunk(pos) else {
+                continue;
+            };
             let neighbours = self.world.chunk_manager.collect_neighbours(pos);
 
-            let _ = self.mesh_job_sender.send(MeshJob {
-                chunk_pos: IVec3::new(pos.0, pos.1, pos.2),
-                chunk: chunk.data.clone(),
-                neighbours: neighbours,
-            });
-
-            /*if let Some(mesh_data) = self.world.chunk_manager.build_chunk_mesh(pos) {
-                updated_chunks.push((pos, mesh_data));
-            }*/
+            if
+                let Err( err) = self.mesh_job_sender.send(MeshJob {
+                    chunk_pos: IVec3::new(pos.0, pos.1, pos.2),
+                    chunk: chunk.data.clone(),
+                    neighbours: neighbours,
+                })
+            {
+                logger::log(format!("Mesh worker channel closed: {:?}", err));
+            }
         }
+
+        // let mut world_updated = false;
+        // while let Ok(result) = self.mesh_job_receiver.try_recv() {
+        //     self.render_state.upload_chunk_mesh(
+        //         (result.chunk_pos.x, result.chunk_pos.y, result.chunk_pos.z),
+        //         result.mesh
+        //     );
+        //     world_updated = true;
+        // }
 
         let mut world_updated = false;
-        while let Ok(result) = self.mesh_job_receiver.try_recv() {
-            self.render_state.upload_chunk_mesh(
-                (result.chunk_pos.x, result.chunk_pos.y, result.chunk_pos.z),
-                result.mesh,
-            );
-            world_updated = true;
+        let mut processed = 0usize;
+        let max_results_per_frame = 8;
+
+        while processed < max_results_per_frame {
+            match self.mesh_job_receiver.try_recv() {
+                Ok(result) => {
+                    self.render_state.upload_chunk_mesh(
+                        (result.chunk_pos.x, result.chunk_pos.y, result.chunk_pos.z),
+                        result.mesh
+                    );
+                    world_updated = true;
+                    processed += 1;
+                }
+                Err(_) => {
+                    break;
+                }
+            }
         }
-        if (world_updated) {
+
+        if world_updated {
             self.render_state.update_world_mesh_buffer();
         }
 
-        /* let mut world_updated = false;
-
-        for updated_chunk in updated_chunks {
-            self.render_state
-                .upload_chunk_mesh(updated_chunk.0, updated_chunk.1);
-            world_updated = true;
-        }
-
-        for pos in chunks_to_unload {
-            self.render_state.unload_chunk_mesh(pos);
-            world_updated = true;
-        }
-
-        if (world_updated) {
-            self.render_state.update_world_mesh_buffer();
-        } */
         self.window.request_redraw();
 
-        self.render_state
-            .render(&mut self.debug_options, &self.window)
+        self.render_state.render(&mut self.debug_options, &self.window)
     }
 
     fn handle_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode, is_pressed: bool) {
@@ -216,18 +213,13 @@ impl State {
     }
 
     fn handle_mouse_moved(&mut self, mouse_dx: f64, mouse_dy: f64) {
-        if (self.debug_options.debug_enabled) {
+        if self.debug_options.debug_enabled {
             return;
         }
         self.world.handle_mouse_movement(mouse_dx, mouse_dy);
     }
-    fn handle_mouse_key(
-        &mut self,
-        _event_loop: &ActiveEventLoop,
-        key_state: ElementState,
-        button: MouseButton,
-    ) {
-        if (self.debug_options.debug_enabled) {
+    fn handle_mouse_key(&mut self, _event_loop: &ActiveEventLoop, key_state: ElementState, button: MouseButton) {
+        if self.debug_options.debug_enabled {
             return;
         }
         self.world.handle_mouse_key(button, key_state);
@@ -237,29 +229,24 @@ impl State {
         //self.camera_controller.update_camera(&mut self.camera, dt);
         self.world.update(dt);
 
-        let player_cam = self
-            .world
-            .ecs
+        let player_cam = self.world.ecs
             .get_component::<FpsCamera>(self.world.ecs.first_entity_with::<PlayerTag>().unwrap())
             .unwrap();
         //println!("Player position: {:?}", player_cam.position.to_debug_string());
 
         if self.debug_options.debug_enabled {
-            self.debug_options
-                .update_data(DebugData::PlayerPos, player_cam.position.to_debug_string());
+            self.debug_options.update_data(DebugData::PlayerPos, player_cam.position.to_debug_string());
             self.debug_options.update_data(
                 DebugData::LoadedChunks,
-                self.world.chunk_manager.loaded_chunk_count().to_string(),
+                self.world.chunk_manager.loaded_chunk_count().to_string()
             );
         }
 
-        self.render_state
-            .camera_uniform
-            .update_view_proj(&player_cam, &self.projection);
+        self.render_state.camera_uniform.update_view_proj(&player_cam, &self.projection);
         self.render_state.queue.write_buffer(
             &self.render_state.camera_buffer,
             0,
-            bytemuck::cast_slice(&[self.render_state.camera_uniform]),
+            bytemuck::cast_slice(&[self.render_state.camera_uniform])
         );
     }
 
@@ -271,27 +258,17 @@ impl State {
         self.debug_options.debug_enabled = !self.debug_options.debug_enabled;
 
         if !self.debug_options.debug_enabled {
-            let _ = self
-                .window
-                .set_cursor_grab(winit::window::CursorGrabMode::Confined);
+            let _ = self.window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
             self.window.set_cursor_visible(false);
         } else {
-            let _ = self
-                .window
-                .set_cursor_grab(winit::window::CursorGrabMode::None);
+            let _ = self.window.set_cursor_grab(winit::window::CursorGrabMode::None);
             self.window.set_cursor_visible(true);
         }
 
         println!("Debugging toggled: {}", self.debug_options.debug_enabled);
 
-        println!(
-            "Chunks loaded: {}",
-            self.world.chunk_manager.loaded_chunk_count()
-        );
-        println!(
-            "Chunks meshed: {}",
-            self.render_state.get_meshed_chunks_count()
-        ); //world.chunk_manager.meshed_chunk_count());
+        println!("Chunks loaded: {}", self.world.chunk_manager.loaded_chunk_count());
+        println!("Chunks meshed: {}", self.render_state.get_meshed_chunks_count()); //world.chunk_manager.meshed_chunk_count());
         println!("Vertex count: {}", self.render_state.get_vertex_count());
     }
 }
@@ -331,12 +308,7 @@ impl ApplicationHandler<State> for App {
         self.state = Some(event);
     }
 
-    fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        _window_id: winit::window::WindowId,
-        event: WindowEvent,
-    ) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: winit::window::WindowId, event: WindowEvent) {
         let state = match &mut self.state {
             Some(canvas) => canvas,
             None => {
@@ -366,31 +338,18 @@ impl ApplicationHandler<State> for App {
                 }
             }
             WindowEvent::KeyboardInput {
-                event:
-                    KeyEvent {
-                        physical_key: PhysicalKey::Code(code),
-                        state: key_state,
-                        ..
-                    },
+                event: KeyEvent { physical_key: PhysicalKey::Code(code), state: key_state, .. },
                 ..
             } => state.handle_key(event_loop, code, key_state.is_pressed()),
-            WindowEvent::MouseInput {
-                device_id,
-                state: mouse_state,
-                button,
-            } => state.handle_mouse_key(event_loop, mouse_state, button),
+            WindowEvent::MouseInput { device_id, state: mouse_state, button } =>
+                state.handle_mouse_key(event_loop, mouse_state, button),
             //WindowEvent::CursorMoved { device_id, position } => state.handle_mouse_moved(position),
             _ => {}
         }
 
-        state
-            .render_state
-            .gui
-            .handle_input(&mut state.window, &event);
+        state.render_state.gui.handle_input(&mut state.window, &event);
         self.fps.update();
-        state
-            .debug_options
-            .update_data(DebugData::Fps, self.fps.current_fps().to_debug_string());
+        state.debug_options.update_data(DebugData::Fps, self.fps.current_fps().to_debug_string());
         if self.fps.should_update_window_title() {
             if let Some(state) = &self.state {
                 state.change_window_title(format!("WGPU App - FPS: {:.1}", self.fps.current_fps()));
@@ -398,12 +357,7 @@ impl ApplicationHandler<State> for App {
         }
     }
 
-    fn device_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        device_id: DeviceId,
-        event: DeviceEvent,
-    ) {
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, device_id: DeviceId, event: DeviceEvent) {
         let state = match &mut self.state {
             Some(canvas) => canvas,
             None => {
@@ -443,9 +397,7 @@ struct Instance {
 impl Instance {
     fn to_raw(&self) -> InstanceRaw {
         InstanceRaw {
-            model: (cgmath::Matrix4::from_translation(self.position)
-                * cgmath::Matrix4::from(self.rotation))
-            .into(),
+            model: (cgmath::Matrix4::from_translation(self.position) * cgmath::Matrix4::from(self.rotation)).into(),
         }
     }
 }

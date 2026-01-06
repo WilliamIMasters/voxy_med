@@ -28,7 +28,7 @@ impl InputState {
     }
 
     pub fn handle_key(&mut self, button: KeyCode, is_pressed: bool) {
-        print!("Handling key: {:?} pressed: {}\n", button, is_pressed);
+        //print!("Handling key: {:?} pressed: {}\n", button, is_pressed);
         match is_pressed {
             true => {
                 self.keys_down.insert(button);
