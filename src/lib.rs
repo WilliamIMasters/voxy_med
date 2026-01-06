@@ -368,15 +368,6 @@ impl ApplicationHandler<State> for App {
         if let DeviceEvent::MouseMotion { delta } = event {
             state.handle_mouse_moved(delta.0, delta.1);
         }
-
-        /*match event {
-            DeviceEvent::MouseMotion { delta } => {
-                state.handle_mouse_moved(delta.0, delta.1);
-            }
-            _ => {
-                state.handle_mouse_moved(0.0,0.0);
-            }
-        }*/
     }
 }
 

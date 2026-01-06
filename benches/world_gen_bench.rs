@@ -5,7 +5,7 @@ use criterion::{ BatchSize, Criterion, black_box, criterion_group, criterion_mai
 use glam::IVec3;
 use noise::Perlin;
 use voxy_med::{
-    chunk::Chunk,
+    chunk::{Chunk, ChunkData},
     world_generator::{
         CompositeGenerator,
         TerrainGenerator,
@@ -70,13 +70,6 @@ fn benchmark_world_gen(c: &mut Criterion) {
 
     let chunk_positions = get_test_chunk_positions(16);
 
-    /*let chunk_positions = [
-        (0, 0, 0),
-        (1, 0, 0),
-        (0, 1, 0),
-        (1, 1, 0),
-    ];*/
-
     let mut stats = WorldGenStats::default();
 
     c.bench_function("world_generation_steps", |b| {
@@ -89,26 +82,28 @@ fn benchmark_world_gen(c: &mut Criterion) {
                 for &chunk_pos in &chunk_positions {
                     //let chunk_pos = IVec3::new(cx, cy, cz);
 
-                    let mut chunk = Chunk::new((chunk_pos.x, chunk_pos.y, chunk_pos.z));
+                    //let mut chunk = Chunk::new((chunk_pos.x, chunk_pos.y, chunk_pos.z));
+
+                    let mut chunk_data = ChunkData::default();
 
                     let start_total = Instant::now();
 
                     // --- Terrain ---
                     let t1 = Instant::now();
                     //TerrainGenerator.generate(&mut chunk, &props);
-                    TerrainGenerator::new().apply(&mut chunk, chunk_pos, &mut props);
+                    TerrainGenerator::new().apply(&mut chunk_data, chunk_pos, &mut props);
                     let terrain_time = t1.elapsed().as_nanos();
                     stats.terrain_times.push(terrain_time);
 
                     // --- Water ---
                     let t2 = Instant::now();
-                    WaterGenerator::new().apply(&mut chunk, chunk_pos, &mut props);
+                    WaterGenerator::new().apply(&mut chunk_data, chunk_pos, &mut props);
                     let water_time = t2.elapsed().as_nanos();
                     stats.water_times.push(water_time);
 
                     // --- Grass ---
                     let t3 = Instant::now();
-                    TopGrassGenerator::new().apply(&mut chunk, chunk_pos, &mut props);
+                    TopGrassGenerator::new().apply(&mut chunk_data, chunk_pos, &mut props);
                     let grass_time = t3.elapsed().as_nanos();
                     stats.grass_times.push(grass_time);
 
