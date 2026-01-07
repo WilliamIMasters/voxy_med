@@ -1,11 +1,18 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{ collections::HashMap, sync::Arc };
 
 use egui_wgpu::ScreenDescriptor;
-use wgpu::{Color, SurfaceTarget, SurfaceTexture, util::DeviceExt};
+use wgpu::{ Color, SurfaceTarget, SurfaceTexture, util::DeviceExt };
 use winit::window::Window;
 
 use crate::{
-    camera::{CameraUniform, FpsCamera, Projection}, chunk::QuadGroups, chunk_manager::ChunkWithNeighbours, debug::{DebugData, DebugOptions}, gui::{EguiRenderer, debug_gui}, mesher, texture, world
+    camera::{ CameraUniform, FpsCamera, Projection },
+    chunk::QuadGroups,
+    chunk_manager::ChunkWithNeighbours,
+    debug::{ DebugData, DebugOptions },
+    gui::{ EguiRenderer, debug_gui, hotbar_ui },
+    mesher,
+    texture,
+    world,
 };
 
 pub struct RenderState {
@@ -41,11 +48,7 @@ pub struct RenderState {
 }
 
 impl RenderState {
-    pub async fn new(
-        window: &Arc<Window>,
-        camera: &FpsCamera,
-        projection: &Projection,
-    ) -> anyhow::Result<RenderState> {
+    pub async fn new(window: &Arc<Window>, camera: &FpsCamera, projection: &Projection) -> anyhow::Result<RenderState> {
         let size = window.inner_size();
 
         // The instance is a handle to our GPU
@@ -54,42 +57,37 @@ impl RenderState {
             &(wgpu::InstanceDescriptor {
                 backends: wgpu::Backends::PRIMARY,
                 ..Default::default()
-            }),
+            })
         );
 
         let surface = instance.create_surface(window.clone()).unwrap();
 
-        let adapter = instance
-            .request_adapter(
-                &(wgpu::RequestAdapterOptions {
-                    power_preference: wgpu::PowerPreference::HighPerformance,
-                    compatible_surface: Some(&surface),
-                    force_fallback_adapter: false,
-                }),
-            )
-            .await?;
+        let adapter = instance.request_adapter(
+            &(wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: Some(&surface),
+                force_fallback_adapter: false,
+            })
+        ).await?;
 
-        let (device, queue) = adapter
-            .request_device(
-                &(wgpu::DeviceDescriptor {
-                    label: None,
-                    required_features: wgpu::Features::POLYGON_MODE_LINE,
-                    experimental_features: wgpu::ExperimentalFeatures::disabled(),
-                    // WebGL doesn't support all of wgpu's features, so if
-                    // we're building for the web we'll have to disable some.
-                    required_limits: wgpu::Limits::default(),
-                    memory_hints: Default::default(),
-                    trace: wgpu::Trace::Off,
-                }),
-            )
-            .await?;
+        let (device, queue) = adapter.request_device(
+            &(wgpu::DeviceDescriptor {
+                label: None,
+                required_features: wgpu::Features::POLYGON_MODE_LINE,
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                // WebGL doesn't support all of wgpu's features, so if
+                // we're building for the web we'll have to disable some.
+                required_limits: wgpu::Limits::default(),
+                memory_hints: Default::default(),
+                trace: wgpu::Trace::Off,
+            })
+        ).await?;
 
         let surface_caps = surface.get_capabilities(&adapter);
         // Shader code in this tutorial assumes an sRGB surface texture. Using a different
         // one will result in all the colors coming out darker. If you want to support non
         // sRGB surfaces, you'll need to account for that when drawing to the frame.
-        let surface_format = surface_caps
-            .formats
+        let surface_format = surface_caps.formats
             .iter()
             .find(|f| f.is_srgb())
             .copied()
@@ -112,9 +110,9 @@ impl RenderState {
         });
 
         let diffuse_bytes = include_bytes!("../assets/block_sprites_1.png");
-        let diffuse_texture =
-            texture::Texture::from_bytes(&device, &queue, diffuse_bytes, "block_sprites_1.png")
-                .unwrap(); // CHANGED!
+        let diffuse_texture = texture::Texture
+            ::from_bytes(&device, &queue, diffuse_bytes, "block_sprites_1.png")
+            .unwrap(); // CHANGED!
 
         let texture_bind_group_layout = device.create_bind_group_layout(
             &(wgpu::BindGroupLayoutDescriptor {
@@ -139,7 +137,7 @@ impl RenderState {
                     },
                 ],
                 label: Some("texture_bind_group_layout"),
-            }),
+            })
         );
 
         let diffuse_bind_group = device.create_bind_group(
@@ -156,7 +154,7 @@ impl RenderState {
                     },
                 ],
                 label: Some("diffuse_bind_group"),
-            }),
+            })
         );
         let verticies: &[Vertex] = &[];
         let vertex_buffer = device.create_buffer_init(
@@ -164,7 +162,7 @@ impl RenderState {
                 label: Some("Vertex Buffer"),
                 contents: bytemuck::cast_slice(&verticies),
                 usage: wgpu::BufferUsages::VERTEX,
-            }),
+            })
         );
         let indicies: &[u32] = &[];
         let index_buffer = device.create_buffer_init(
@@ -172,7 +170,7 @@ impl RenderState {
                 label: Some("Index Buffer"),
                 contents: bytemuck::cast_slice(&indicies),
                 usage: wgpu::BufferUsages::INDEX,
-            }),
+            })
         );
 
         let mut camera_uniform = CameraUniform::new();
@@ -183,34 +181,38 @@ impl RenderState {
                 label: Some("Camera Buffer"),
                 contents: bytemuck::cast_slice(&[camera_uniform]),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            }),
+            })
         );
 
         let camera_bind_group_layout = device.create_bind_group_layout(
             &(wgpu::BindGroupLayoutDescriptor {
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
                     },
-                    count: None,
-                }],
+                ],
                 label: Some("camera_bind_group_layout"),
-            }),
+            })
         );
 
         let camera_bind_group = device.create_bind_group(
             &(wgpu::BindGroupDescriptor {
                 layout: &camera_bind_group_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: camera_buffer.as_entire_binding(),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: camera_buffer.as_entire_binding(),
+                    },
+                ],
                 label: Some("camera_bind_group"),
-            }),
+            })
         );
 
         /*let instances = (0..NUM_INSTANCES_PER_ROW)
@@ -248,8 +250,7 @@ impl RenderState {
             })
         );*/
 
-        let depth_texture =
-            texture::Texture::create_depth_texture(&device, &config, "depth_texture");
+        let depth_texture = texture::Texture::create_depth_texture(&device, &config, "depth_texture");
 
         let render_pipeline_layout = device.create_pipeline_layout(
             &(wgpu::PipelineLayoutDescriptor {
@@ -257,49 +258,45 @@ impl RenderState {
                 bind_group_layouts: &[&texture_bind_group_layout, &camera_bind_group_layout],
                 // bind_group_layouts: &[&screen_bind_group_layout],
                 push_constant_ranges: &[],
-            }),
+            })
         );
 
         let vertex_buffers = [Vertex::desc()];
 
-        let targets_opaque = [Some(wgpu::ColorTargetState {
-            format: config.format,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
+        let targets_opaque = [
+            Some(wgpu::ColorTargetState {
+                format: config.format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+        ];
         let mut opaque_desc = base_pipeline_descriptor(
             "Opaque Pipeline",
             &render_pipeline_layout,
             &shader,
             config.format,
             &vertex_buffers,
-            &targets_opaque,
+            &targets_opaque
         );
 
         // Transparent
-        let targets_transparent = [Some(wgpu::ColorTargetState {
-            format: config.format,
-            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
+        let targets_transparent = [
+            Some(wgpu::ColorTargetState {
+                format: config.format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+        ];
         let mut transparent_desc = base_pipeline_descriptor(
             "Transparent Pipeline",
             &render_pipeline_layout,
             &shader,
             config.format,
             &vertex_buffers,
-            &targets_transparent,
+            &targets_transparent
         );
-        transparent_desc
-            .depth_stencil
-            .as_mut()
-            .unwrap()
-            .depth_write_enabled = false;
-        transparent_desc
-            .depth_stencil
-            .as_mut()
-            .unwrap()
-            .depth_compare = wgpu::CompareFunction::LessEqual;
+        transparent_desc.depth_stencil.as_mut().unwrap().depth_write_enabled = false;
+        transparent_desc.depth_stencil.as_mut().unwrap().depth_compare = wgpu::CompareFunction::LessEqual;
 
         // Debug
         let mut debug_desc = base_pipeline_descriptor(
@@ -308,7 +305,7 @@ impl RenderState {
             &shader,
             config.format,
             &vertex_buffers,
-            &targets_transparent, // reuse alpha blend target
+            &targets_transparent // reuse alpha blend target
         );
         debug_desc.primitive.polygon_mode = wgpu::PolygonMode::Line;
 
@@ -370,11 +367,11 @@ impl RenderState {
         let chunk_meshes = [].into();
 
         let gui = EguiRenderer::new(
-            &device,       // wgpu Device
+            &device, // wgpu Device
             config.format, // TextureFormat
-            None,          // this can be None
-            1,             // samples
-            &window,       // winit Window
+            None, // this can be None
+            1, // samples
+            &window // winit Window
         );
 
         Ok(RenderState {
@@ -411,11 +408,7 @@ impl RenderState {
         })
     }
 
-    pub fn render(
-        &mut self,
-        debug_options: &mut DebugOptions,
-        window: &Window,
-    ) -> Result<(), wgpu::SurfaceError> {
+    pub fn render(&mut self, debug_options: &mut DebugOptions, window: &Window) -> Result<(), wgpu::SurfaceError> {
         if !self.is_surface_configured {
             return Ok(());
         }
@@ -425,13 +418,11 @@ impl RenderState {
         }
 
         let output = self.surface.get_current_texture()?;
-        let view = output
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self.device.create_command_encoder(
             &(wgpu::CommandEncoderDescriptor {
                 label: Some("Render Encoder"),
-            }),
+            })
         );
 
         {
@@ -445,15 +436,17 @@ impl RenderState {
             let mut render_pass = encoder.begin_render_pass(
                 &(wgpu::RenderPassDescriptor {
                     label: Some("Render Pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        resolve_target: None,
-                        depth_slice: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(background_colour),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
+                    color_attachments: &[
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &view,
+                            resolve_target: None,
+                            depth_slice: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(background_colour),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                    ],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &self.depth_texture.view,
                         depth_ops: Some(wgpu::Operations {
@@ -464,7 +457,7 @@ impl RenderState {
                     }),
                     occlusion_query_set: None,
                     timestamp_writes: None,
-                }),
+                })
             );
 
             if !debug_options.show_wire_frames() {
@@ -478,11 +471,10 @@ impl RenderState {
 
             if let Some(world_mesh_buffers) = &self.world_mesh_buffers {
                 if world_mesh_buffers.opaque_index_count > 0 {
-                    render_pass
-                        .set_vertex_buffer(0, world_mesh_buffers.opaque_vertex_buffer.slice(..));
+                    render_pass.set_vertex_buffer(0, world_mesh_buffers.opaque_vertex_buffer.slice(..));
                     render_pass.set_index_buffer(
                         world_mesh_buffers.opaque_index_buffer.slice(..),
-                        wgpu::IndexFormat::Uint32,
+                        wgpu::IndexFormat::Uint32
                     );
                     render_pass.draw_indexed(0..world_mesh_buffers.opaque_index_count, 0, 0..1);
                 }
@@ -517,19 +509,12 @@ impl RenderState {
                 }*/
 
                 if world_mesh_buffers.transparent_index_count > 0 {
-                    render_pass.set_vertex_buffer(
-                        0,
-                        world_mesh_buffers.transparent_vertex_buffer.slice(..),
-                    );
+                    render_pass.set_vertex_buffer(0, world_mesh_buffers.transparent_vertex_buffer.slice(..));
                     render_pass.set_index_buffer(
                         world_mesh_buffers.transparent_index_buffer.slice(..),
-                        wgpu::IndexFormat::Uint32,
+                        wgpu::IndexFormat::Uint32
                     );
-                    render_pass.draw_indexed(
-                        0..world_mesh_buffers.transparent_index_count,
-                        0,
-                        0..1,
-                    );
+                    render_pass.draw_indexed(0..world_mesh_buffers.transparent_index_count, 0, 0..1);
                 }
             }
 
@@ -551,33 +536,28 @@ impl RenderState {
         debug_options: &mut DebugOptions,
         window: &Window,
         encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
+        view: &wgpu::TextureView
     ) {
-        if debug_options.debug_enabled {
-            let screen_descriptor = ScreenDescriptor {
-                size_in_pixels: [self.config.width, self.config.height],
-                pixels_per_point: window.scale_factor() as f32,
-            };
+        let screen_descriptor = ScreenDescriptor {
+            size_in_pixels: [self.config.width, self.config.height],
+            pixels_per_point: window.scale_factor() as f32,
+        };
 
+        if debug_options.debug_enabled {
             debug_options.update_data(DebugData::VertexCount, self.get_vertex_count().to_string());
-            debug_options.update_data(
-                DebugData::MeshedChunks,
-                self.get_meshed_chunks_count().to_string(),
-            );
+            debug_options.update_data(DebugData::MeshedChunks, self.get_meshed_chunks_count().to_string());
             //debug_options.update_data(DebugData::MeshedChunks, self.get_vertex_count().to_string());
 
-            self.gui.draw(
-                &self.device,
-                &self.queue,
-                encoder,
-                window,
-                &view,
-                screen_descriptor,
-                |ui| debug_gui(ui, debug_options),
+            self.gui.draw(&self.device, &self.queue, encoder, window, &view, &screen_descriptor, |ui|
+                debug_gui(ui, debug_options)
             );
         }
+
+        self.gui.draw(&self.device, &self.queue, encoder, window, &view, &screen_descriptor, |ui|
+            hotbar_ui(ui)
+        );
     }
-    
+
     fn end_frame(&mut self, encoder: wgpu::CommandEncoder, output: SurfaceTexture) {
         self.queue.submit(std::iter::once(encoder.finish()));
         output.present();
@@ -676,37 +656,37 @@ impl RenderState {
         }
 
         // Now create buffers safely:
-        let opaque_vertex_buffer =
-            self.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Opaque Vertex Buffer"),
-                    contents: bytemuck::cast_slice(&opaque_vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
+        let opaque_vertex_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Opaque Vertex Buffer"),
+                contents: bytemuck::cast_slice(&opaque_vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        );
 
-        let opaque_index_buffer =
-            self.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Opaque Index Buffer"),
-                    contents: bytemuck::cast_slice(&opaque_indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
+        let opaque_index_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Opaque Index Buffer"),
+                contents: bytemuck::cast_slice(&opaque_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            })
+        );
 
-        let transparent_vertex_buffer =
-            self.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Transparent Vertex Buffer"),
-                    contents: bytemuck::cast_slice(&transparent_vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
+        let transparent_vertex_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Transparent Vertex Buffer"),
+                contents: bytemuck::cast_slice(&transparent_vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        );
 
-        let transparent_index_buffer =
-            self.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Transparent Index Buffer"),
-                    contents: bytemuck::cast_slice(&transparent_indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
+        let transparent_index_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Transparent Index Buffer"),
+                contents: bytemuck::cast_slice(&transparent_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            })
+        );
 
         // Store
         self.world_mesh_buffers = Some(WorldMeshBuffers {
@@ -809,8 +789,10 @@ impl RenderState {
         self.chunk_meshes.len()
     }
     pub fn get_vertex_count(&self) -> usize {
-        if let Some( world_mesh_buffer) = &self.world_mesh_buffers {
-            return (world_mesh_buffer.opaque_vertex_count + world_mesh_buffer.transparent_vertex_count).try_into().unwrap();
+        if let Some(world_mesh_buffer) = &self.world_mesh_buffers {
+            return (world_mesh_buffer.opaque_vertex_count + world_mesh_buffer.transparent_vertex_count)
+                .try_into()
+                .unwrap();
         } else {
             return 0;
         }
@@ -823,7 +805,7 @@ fn base_pipeline_descriptor<'a>(
     shader: &'a wgpu::ShaderModule,
     format: wgpu::TextureFormat,
     vertex_buffers: &'a [wgpu::VertexBufferLayout<'a>],
-    targets: &'a [Option<wgpu::ColorTargetState>],
+    targets: &'a [Option<wgpu::ColorTargetState>]
 ) -> wgpu::RenderPipelineDescriptor<'a> {
     wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -875,8 +857,10 @@ struct Vertex {
 }
 
 impl Vertex {
-    const ATTRIBS: [wgpu::VertexAttribute; 4] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32];
+    const ATTRIBS: [
+        wgpu::VertexAttribute;
+        4
+    ] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32];
     fn desc() -> wgpu::VertexBufferLayout<'static> {
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
@@ -898,8 +882,8 @@ impl MeshData {
     pub fn from_quad_groups(
         quad_groups: &QuadGroups,
         chunk_pos: (i32, i32, i32),
-        chunk_with_neighbours: ChunkWithNeighbours, //chunk: &Chunk,
-                                                    //neighbours: &NeighbourChunks
+        chunk_with_neighbours: ChunkWithNeighbours //chunk: &Chunk,
+        //neighbours: &NeighbourChunks
     ) -> Self {
         const CHUNK_SIZE: f32 = 16.0;
         let chunk_offset = [
@@ -918,19 +902,10 @@ impl MeshData {
             //let block = face.block();
             let block_data = face.block_data();
 
-            let face_tex_coords =
-                block_data.get_face_tex_coords(&face.side.axis, &face.side.positive);
+            let face_tex_coords = block_data.get_face_tex_coords(&face.side.axis, &face.side.positive);
 
-            let vertices = if face.is_transparent() {
-                &mut transparent_vertices
-            } else {
-                &mut opaque_vertices
-            };
-            let indices = if face.is_transparent() {
-                &mut transparent_indices
-            } else {
-                &mut opaque_indices
-            };
+            let vertices = if face.is_transparent() { &mut transparent_vertices } else { &mut opaque_vertices };
+            let indices = if face.is_transparent() { &mut transparent_indices } else { &mut opaque_indices };
 
             let face_indicies = face.indices(vertices.len() as u32);
             indices.extend_from_slice(&face_indicies);

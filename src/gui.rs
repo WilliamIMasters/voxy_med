@@ -2,7 +2,7 @@ use std::fmt::format;
 use std::os::raw;
 
 use egui::epaint::Shadow;
-use egui::{ Context, CursorIcon, Visuals };
+use egui::{ Color32, Context, CursorIcon, Id, Sense, Stroke, Visuals };
 use egui_wgpu::{ RendererOptions, ScreenDescriptor };
 use egui_wgpu::Renderer;
 
@@ -12,7 +12,51 @@ use egui_wgpu::wgpu;
 use egui_winit::winit::event::WindowEvent;
 use egui_winit::winit::window::Window;
 
-use crate::debug::{DebugData, DebugOptions};
+use crate::block::Block;
+use crate::debug::{ DebugData, DebugOptions };
+
+pub fn hotbar_ui(ctx: &Context) {
+    // egui::Window
+    egui::Area
+        ::new(Id::new("HotBar"))
+        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -20.0))
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(Color32::from_black_alpha(120))
+                .corner_radius(8.0)
+                .inner_margin(egui::Margin::same(8))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for i in 0..9 {
+                            let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(40.0), Sense::click());
+
+                            let bg = Color32::from_black_alpha(80);
+                            ui.painter().rect_filled(rect, 4.0, bg);
+
+                            let stroke = if i == 1 /*hotbar.selected*/ {
+                                Stroke::new(2.0, Color32::YELLOW)
+                            } else {
+                                Stroke::new(1.0, Color32::GRAY)
+                            };
+                            ui.painter().rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
+
+                            /*if resp.clicked() {
+                                hotbar.selected = i;
+                            }*/
+
+                            // Placeholder “block color”
+                            // Later: draw an icon here using an atlas
+                            let color = block_debug_color(Block::grass());
+                            ui.painter().circle_filled(rect.center(), 10.0, color);
+                        }
+                    });
+                });
+        });
+}
+fn block_debug_color(_b: Block) -> Color32 {
+    // map block type → color for now
+    Color32::LIGHT_GREEN
+}
 
 pub fn debug_gui(ui: &Context, debug_options: &mut DebugOptions) {
     egui::Window
@@ -26,11 +70,10 @@ pub fn debug_gui(ui: &Context, debug_options: &mut DebugOptions) {
         .resizable(true)
         .anchor(egui::Align2::LEFT_TOP, [0.0, 0.0])
         .show(&ui, |mut ui| {
-
             for data in debug_options.get_debug_data_formatted() {
                 ui.label(data);
             }
-            
+
             /*ui.label(format!("Fps: {:?}", debug_data.fps));
             ui.label(format!("Player XYZ: {:?}", debug_data.player_pos));
             ui.label(format!("Chunks loaded: {:?}", debug_data.chunks_loaded));
@@ -107,8 +150,8 @@ impl EguiRenderer {
         encoder: &mut CommandEncoder,
         window: &Window,
         window_surface_view: &TextureView,
-        screen_descriptor: ScreenDescriptor,
-        mut run_ui: impl FnMut(&Context),
+        screen_descriptor: &ScreenDescriptor,
+        mut run_ui: impl FnMut(&Context)
     ) {
         // self.state.set_pixels_per_point(window.scale_factor() as f32);
         let raw_input = self.state.take_egui_input(&window);
@@ -116,37 +159,38 @@ impl EguiRenderer {
             run_ui(&self.context);
         });
 
-        self.state
-            .handle_platform_output(&window, full_output.platform_output);
+        self.state.handle_platform_output(&window, full_output.platform_output);
 
-        let tris = self
-            .context
-            .tessellate(full_output.shapes, full_output.pixels_per_point);
+        let tris = self.context.tessellate(full_output.shapes, full_output.pixels_per_point);
         for (id, image_delta) in &full_output.textures_delta.set {
-            self.renderer
-                .update_texture(&device, &queue, *id, &image_delta);
+            self.renderer.update_texture(&device, &queue, *id, &image_delta);
         }
-        self.renderer
-            .update_buffers(&device, &queue, encoder, &tris, &screen_descriptor);
-        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                depth_slice: None,
-                view: &window_surface_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            label: Some("egui main render pass"),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        }).forget_lifetime();
+        self.renderer.update_buffers(&device, &queue, encoder, &tris, screen_descriptor);
+        let mut rpass = encoder
+            .begin_render_pass(
+                &(wgpu::RenderPassDescriptor {
+                    color_attachments: &[
+                        Some(wgpu::RenderPassColorAttachment {
+                            depth_slice: None,
+                            view: &window_surface_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                    ],
+                    depth_stencil_attachment: None,
+                    label: Some("egui main render pass"),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                })
+            )
+            .forget_lifetime();
         self.renderer.render(&mut rpass, &tris, &screen_descriptor);
         drop(rpass);
         for x in &full_output.textures_delta.free {
-            self.renderer.free_texture(x)
+            self.renderer.free_texture(x);
         }
     }
 }

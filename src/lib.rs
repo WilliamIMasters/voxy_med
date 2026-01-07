@@ -83,7 +83,7 @@ impl State {
 
         let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
         let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
-        let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
+        //let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
         //let player = Player::new(camera, camera_controller);
 
         let debug = DebugOptions::default();
