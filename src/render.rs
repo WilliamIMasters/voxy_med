@@ -809,15 +809,14 @@ impl RenderState {
         self.chunk_meshes.len()
     }
     pub fn get_vertex_count(&self) -> usize {
-        /*self.chunk_meshes
-        .values()
-        .map(|mc| mc.opaque_vertex_count + mc.transparent_vertex_count)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .sum::<u32>() as usize*/
-        99
+        if let Some( world_mesh_buffer) = &self.world_mesh_buffers {
+            return (world_mesh_buffer.opaque_vertex_count + world_mesh_buffer.transparent_vertex_count).try_into().unwrap();
+        } else {
+            return 0;
+        }
     }
 }
+
 fn base_pipeline_descriptor<'a>(
     label: &'a str,
     layout: &'a wgpu::PipelineLayout,

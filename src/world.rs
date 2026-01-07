@@ -11,6 +11,7 @@ use crate::{
     fps,
     input_state::InputState,
     player::{ self, Player },
+    raycast::raycast,
 };
 
 const PLAYER_CHUNK_LOAD_RADIUS: i32 = 8;
@@ -49,8 +50,9 @@ impl Updateable for World {
 
         fps_controller_system(&mut self.ecs, dt.as_secs_f32());
         load_chunks_around_player_system(&mut self.ecs, dt.as_secs_f32(), &mut self.chunk_manager);
+        fps_interaction_system(&mut self.ecs, dt.as_secs_f32(), &mut self.chunk_manager);
 
-        self.ecs.resources.get_mut::<InputState>().unwrap().mouse_delta = (0.0,0.0);
+        self.ecs.resources.get_mut::<InputState>().unwrap().after_update();
     }
 }
 
@@ -177,7 +179,10 @@ pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
             wish = wish.normalize();
         }
 
-        let speed = 10.0;
+        let walk_speed = 10.0;
+        let sprint_speed = 15.0;
+
+        let speed = if input.is_down(KeyCode::ControlLeft) { sprint_speed } else { walk_speed };
 
         velocity.value = wish * speed;
 
@@ -186,5 +191,75 @@ pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
 
         fps_cam.yaw = Rad(transform.rotation.x);
         fps_cam.pitch = Rad(transform.rotation.y);
+    }
+}
+
+pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut ChunkManager) {
+    let (resources, components) = ecs.split();
+
+    let input = resources.get::<InputState>().unwrap();
+
+    let just_left_clicked = input.is_mouse_just_down(winit::event::MouseButton::Left);
+    let just_right_clicked = input.is_mouse_just_down(winit::event::MouseButton::Right);
+
+    if !just_left_clicked && !just_right_clicked {
+        return;
+    }
+
+    let transform_storage = components.storage::<Transform>().unwrap();
+    let fps_cam_storage = components.storage::<FpsCamera>().unwrap();
+    let tag_storage = components.storage::<PlayerTag>().unwrap();
+
+    let mut transforms = transform_storage.data.borrow();
+    let mut fps_cams = fps_cam_storage.data.borrow();
+    let tags = tag_storage.data.borrow();
+
+    let possible_player_index = tags
+        .iter()
+        .enumerate()
+        .find(|(_, tag)| tag.is_some())
+        .map(|(i, _)| i);
+    let player_index = match possible_player_index {
+        Some(pi) => pi,
+        None => {
+            return;
+        }
+    };
+
+    let transform = match &transforms[player_index] {
+        Some(t) => t,
+        None => {
+            return;
+        }
+    };
+    let fps_cam = match &fps_cams[player_index] {
+        Some(t) => t,
+        None => {
+            return;
+        }
+    };
+
+    if just_left_clicked {
+        println!("Attempting to break block!");
+        if
+            let Some((hit_pos, _side)) = raycast(transform.position, fps_cam.forward(), 8, |pos| {
+                chunk_manager.get_block_global(pos.x, pos.y, pos.z)
+            })
+        {
+            println!("Raycast hit! {:?}", hit_pos);
+            // self.raycast(&chunk_manager) {
+            chunk_manager.set_block_global(hit_pos.x, hit_pos.y, hit_pos.z, crate::block::Block::Empty);
+        }
+    } else if just_right_clicked {
+        println!("Attempting to place block!");
+        if
+            let Some((hit_pos, side)) = raycast(transform.position, fps_cam.forward(), 8, |pos| {
+                chunk_manager.get_block_global(pos.x, pos.y, pos.z)
+            })
+        {
+            // self.raycast(&chunk_manager) {
+            let place_pos = hit_pos + side.to_vec3();
+            chunk_manager.set_block_global(place_pos.x, place_pos.y, place_pos.z, crate::block::Block::birch_log());
+        }
     }
 }

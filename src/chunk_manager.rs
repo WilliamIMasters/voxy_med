@@ -205,33 +205,33 @@ impl ChunkManager {
 
     fn block_updated(&mut self, block_pos: &LocalBlockPos) {
         self.dirty_chunks
-            .push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z));
+            .insert(0,(block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z));
 
         // block on x boarder
         if block_pos.local_x == 0 {
             self.dirty_chunks
-                .push((block_pos.chunk_x - 1, block_pos.chunk_y, block_pos.chunk_z));
+                .insert(0,(block_pos.chunk_x - 1, block_pos.chunk_y, block_pos.chunk_z));
         } else if block_pos.local_x == (Chunk::CHUNK_WIDTH as i32) - 1 {
             self.dirty_chunks
-                .push((block_pos.chunk_x + 1, block_pos.chunk_y, block_pos.chunk_z));
+                .insert(0,(block_pos.chunk_x + 1, block_pos.chunk_y, block_pos.chunk_z));
         }
 
         // block on y boarder
         if block_pos.local_y == 0 {
             self.dirty_chunks
-                .push((block_pos.chunk_x, block_pos.chunk_y - 1, block_pos.chunk_z));
+                .insert(0,(block_pos.chunk_x, block_pos.chunk_y - 1, block_pos.chunk_z));
         } else if block_pos.local_y == (Chunk::CHUNK_WIDTH as i32) - 1 {
             self.dirty_chunks
-                .push((block_pos.chunk_x, block_pos.chunk_y + 1, block_pos.chunk_z));
+                .insert(0,(block_pos.chunk_x, block_pos.chunk_y + 1, block_pos.chunk_z));
         }
 
         // block on x boarder
         if block_pos.local_z == 0 {
             self.dirty_chunks
-                .push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z - 1));
+                .insert(0,(block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z - 1));
         } else if block_pos.local_z == (Chunk::CHUNK_WIDTH as i32) - 1 {
             self.dirty_chunks
-                .push((block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z + 1));
+                .insert(0,(block_pos.chunk_x, block_pos.chunk_y, block_pos.chunk_z + 1));
         }
 
         // TODO if x y z == 0 or 15 -> update neigboring chunk

@@ -45,6 +45,7 @@ mod texture;
 mod world;
 pub mod world_generator;
 mod logger;
+mod raycast;
 
 pub struct State {
     render_state: RenderState,
@@ -152,7 +153,7 @@ impl State {
             let neighbours = self.world.chunk_manager.collect_neighbours(pos);
 
             if
-                let Err( err) = self.mesh_job_sender.send(MeshJob {
+                let Err(err) = self.mesh_job_sender.send(MeshJob {
                     chunk_pos: IVec3::new(pos.0, pos.1, pos.2),
                     chunk: chunk.data.clone(),
                     neighbours: neighbours,
@@ -192,7 +193,11 @@ impl State {
         }
 
         if world_updated {
+            let now = Instant::now();
             self.render_state.update_world_mesh_buffer();
+
+            let res = now.elapsed().as_millis();
+            //println!("MeshBufferUpdate : {:?}", res);
         }
 
         self.window.request_redraw();
@@ -218,6 +223,7 @@ impl State {
         }
         self.world.handle_mouse_movement(mouse_dx, mouse_dy);
     }
+
     fn handle_mouse_key(&mut self, _event_loop: &ActiveEventLoop, key_state: ElementState, button: MouseButton) {
         if self.debug_options.debug_enabled {
             return;
