@@ -62,6 +62,7 @@ impl InputState {
 
     pub fn after_update(&mut self) {
         self.mouse_delta = (0.0,0.0);
+        self.mouse_scroll = 0.0;
 
         self.keys_down_now.clear();
         self.mouse_buttons_down_now.clear();

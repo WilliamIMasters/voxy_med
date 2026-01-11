@@ -91,6 +91,11 @@ impl InputHandler for World {
         input_state.mouse_delta.1 += mouse_dy;
         // self.ecs.resources.get_mut::<InputState>().unwrap().mouse_delta = (mouse_dx, mouse_dy);
     }
+
+    fn handle_scroll_delta(&mut self, scroll_dy: f32) {
+        let input_state = self.ecs.resources.get_mut::<InputState>().unwrap();
+        input_state.mouse_scroll = scroll_dy;
+    }
 }
 
 impl Updateable for World {
@@ -245,10 +250,11 @@ pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
 }
 
 pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut ChunkManager) {
-
     let player_index = match ecs.first_entity_with::<PlayerTag>() {
         Some(p) => p.0 as usize,
-        None => return,
+        None => {
+            return;
+        }
     };
 
     let (resources, components) = ecs.split();
@@ -268,7 +274,6 @@ pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut Chunk
 
     let transforms = transform_storage.data.borrow();
     let fps_cams = fps_cam_storage.data.borrow();
-
 
     let transform = match &transforms[player_index] {
         Some(t) => t,
@@ -294,7 +299,6 @@ pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut Chunk
             chunk_manager.set_block_global(hit_pos.x, hit_pos.y, hit_pos.z, crate::block::Block::Empty);
         }
     } else if just_right_clicked {
-        
         if
             let Some((hit_pos, side)) = raycast(transform.position, fps_cam.forward(), 8, |pos| {
                 chunk_manager.get_block_global(pos.x, pos.y, pos.z)
@@ -304,11 +308,15 @@ pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut Chunk
             // gets selected block in hotbar
             let debug_inv = match &debug_invs[player_index] {
                 Some(b) => b,
-                None => return,
+                None => {
+                    return;
+                }
             };
             let block = match debug_inv.get_selected_block() {
                 Some(b) => b,
-                None => return,
+                None => {
+                    return;
+                }
             };
 
             let place_pos = hit_pos + side.to_vec3();
@@ -317,11 +325,12 @@ pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut Chunk
     }
 }
 
-pub fn hot_bar_input_system(ecs: &mut Ecs, _dt:f32) {
-
+pub fn hot_bar_input_system(ecs: &mut Ecs, _dt: f32) {
     let player_index = match ecs.first_entity_with::<PlayerTag>() {
         Some(p) => p.0 as usize,
-        None => return,
+        None => {
+            return;
+        }
     };
 
     let (resources, components) = ecs.split();
@@ -334,30 +343,57 @@ pub fn hot_bar_input_system(ecs: &mut Ecs, _dt:f32) {
 
     let player_inv = match &mut invs[player_index] {
         Some(p) => p,
-        None => return,
+        None => {
+            return;
+        }
     };
 
     if input.is_just_down(KeyCode::Digit1) {
         player_inv.selected_index = 0;
     } else if input.is_just_down(KeyCode::Digit2) {
         player_inv.selected_index = 1;
-    }else if input.is_just_down(KeyCode::Digit3) {
+    } else if input.is_just_down(KeyCode::Digit3) {
         player_inv.selected_index = 2;
-    }else if input.is_just_down(KeyCode::Digit4) {
+    } else if input.is_just_down(KeyCode::Digit4) {
         player_inv.selected_index = 3;
-    }else if input.is_just_down(KeyCode::Digit5) {
+    } else if input.is_just_down(KeyCode::Digit5) {
         player_inv.selected_index = 4;
-    }else if input.is_just_down(KeyCode::Digit6) {
+    } else if input.is_just_down(KeyCode::Digit6) {
         player_inv.selected_index = 5;
-    }else if input.is_just_down(KeyCode::Digit7) {
+    } else if input.is_just_down(KeyCode::Digit7) {
         player_inv.selected_index = 6;
-    }else if input.is_just_down(KeyCode::Digit8) {
+    } else if input.is_just_down(KeyCode::Digit8) {
         player_inv.selected_index = 7;
-    }else if input.is_just_down(KeyCode::Digit9) {
+    } else if input.is_just_down(KeyCode::Digit9) {
         player_inv.selected_index = 8;
-    }else if input.is_just_down(KeyCode::Digit0) {
+    } else if input.is_just_down(KeyCode::Digit0) {
         player_inv.selected_index = 9;
     }
 
+    if input.mouse_scroll == 0.0 {
+        return;
+    }
 
+    if input.mouse_scroll > 0.0 {
+        previous_slot(player_inv);
+    } else {
+        next_slot(player_inv);
+    }
+    println!("{}", player_inv.selected_index);
+}
+
+fn previous_slot(inv: &mut DebugInv) {
+    if inv.selected_index == 0 {
+        inv.selected_index = 9;
+    } else {
+        inv.selected_index -= 1;
+    }
+}
+
+fn next_slot(inv: &mut DebugInv) {
+    if inv.selected_index >= 9 {
+        inv.selected_index = 0;
+    } else {
+        inv.selected_index += 1;
+    }
 }

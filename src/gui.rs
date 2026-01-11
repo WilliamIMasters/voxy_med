@@ -33,7 +33,7 @@ pub fn hotbar_ui(ctx: &Context, atlas_id: egui::TextureId, ui_state: &UiState) {
                     .inner_margin(egui::Margin::same(8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            for i in 0..9 {
+                            for i in 0..10 {
                                 let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(40.0), Sense::empty());
 
                                 let bg = Color32::from_black_alpha(80);

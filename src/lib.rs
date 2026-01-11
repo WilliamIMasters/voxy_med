@@ -214,6 +214,16 @@ impl State {
         self.world.handle_mouse_movement(mouse_dx, mouse_dy);
     }
 
+    fn handle_mouse_wheel_delta(&mut self, delta: MouseScrollDelta) {
+        if self.ui_state.debug_enabled {
+            return;
+        }
+        match delta {
+            MouseScrollDelta::LineDelta(x, y) =>self.world.handle_scroll_delta(y),
+            MouseScrollDelta::PixelDelta(physical_position) => return,
+        }
+    }
+
     fn handle_mouse_key(&mut self, _event_loop: &ActiveEventLoop, key_state: ElementState, button: MouseButton) {
         if self.ui_state.debug_enabled {
             return;
@@ -363,6 +373,9 @@ impl ApplicationHandler<State> for App {
 
         if let DeviceEvent::MouseMotion { delta } = event {
             state.handle_mouse_moved(delta.0, delta.1);
+        }
+        if let DeviceEvent::MouseWheel { delta } = event {
+            state.handle_mouse_wheel_delta(delta);
         }
     }
 }
