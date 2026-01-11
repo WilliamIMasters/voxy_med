@@ -17,6 +17,8 @@ use crate::ecs::Ecs;
 use crate::ecs::basic_components::{ PlayerTag, Transform, Velocity };
 use crate::input_state::InputState;
 use crate::mesher::{ MeshJob, mesh_worker };
+use crate::ui_state::UiState;
+use crate::world::DebugInv;
 use crate::{
     camera::Projection,
     chunk_manager::ChunkManager,
@@ -46,6 +48,7 @@ mod world;
 pub mod world_generator;
 mod logger;
 mod raycast;
+mod ui_state;
 
 pub struct State {
     render_state: RenderState,
@@ -53,7 +56,8 @@ pub struct State {
 
     projection: Projection,
 
-    debug_options: debug::DebugOptions,
+    ui_state: UiState,
+    //debug_options: debug::DebugOptions,
 
     mesh_job_sender: crossbeam_channel::Sender<mesher::MeshJob>,
     mesh_job_receiver: crossbeam_channel::Receiver<mesher::MeshResult>,
@@ -63,43 +67,17 @@ pub struct State {
 
 impl State {
     async fn new(window: Arc<Window>) -> anyhow::Result<State> {
+
         window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
         window.set_cursor_visible(false);
         let size = window.inner_size();
 
-        let world_generator = WorldGenerator::new(123);
+        let mut world = World::new();
 
-        let mut chunk_manager = ChunkManager::new(world_generator);
-
-        /*let initial_gen_size = 16;
-        let half_gen_size = initial_gen_size / 2;
-        for x in -half_gen_size..half_gen_size {
-            for y in -half_gen_size..half_gen_size {
-                for z in -half_gen_size..half_gen_size {
-                    chunk_manager.load_chunk((x, y, z));
-                }
-            }
-        }*/
-
-        let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
         let projection = camera::Projection::new(size.width, size.height, cgmath::Deg(45.0), 0.1, 1000.0);
-        //let camera_controller = camera::FpsCameraController::new(6.0, 1.2);
-        //let player = Player::new(camera, camera_controller);
+        world.ecs.insert_resource(projection);
 
-        let debug = DebugOptions::default();
-
-        let mut ecs = Ecs::new();
-
-        let player = ecs.spawn();
-        ecs.add_component(player, camera);
-        ecs.add_component(player, PlayerTag);
-        ecs.add_component(player, Transform::new(0.0, 5.0, 10.0));
-        ecs.add_component(player, Velocity::new());
-
-        ecs.insert_resource(projection);
-        ecs.insert_resource(InputState::new());
-
-        let world = World { chunk_manager, ecs };
+        let player = world.ecs.first_entity_with::<PlayerTag>().unwrap();
 
         let player_cam = world.ecs.get_component::<FpsCamera>(player).unwrap().clone();
         let projection_res = world.ecs.resources.get::<Projection>().unwrap();
@@ -111,6 +89,8 @@ impl State {
             mesh_worker(mesh_job_rx, mesh_result_tx);
         });
 
+        let ui_state = UiState::new();
+
         match RenderState::new(&window, &player_cam, projection_res).await {
             Ok(render_state) =>
                 Ok(Self {
@@ -118,7 +98,8 @@ impl State {
                     window,
                     projection: projection_res.clone(),
 
-                    debug_options: debug,
+                    ui_state,
+                    //debug_options: DebugOptions::default(),
                     world,
                     mesh_job_sender: mesh_job_tx,
                     mesh_job_receiver: mesh_result_rx,
@@ -193,16 +174,25 @@ impl State {
         }
 
         if world_updated {
-            let now = Instant::now();
+            //let now = Instant::now();
             self.render_state.update_world_mesh_buffer();
 
-            let res = now.elapsed().as_millis();
+            //let res = now.elapsed().as_millis();
             //println!("MeshBufferUpdate : {:?}", res);
         }
 
+        {
+            let player = self.world.ecs.first_entity_with::<PlayerTag>();
+            if let Some(player_debug_inv) = self.world.ecs.get_component::<DebugInv>(player.unwrap()) {
+                self.ui_state.debug_inv = Some(player_debug_inv.clone());
+            }
+            
+        }
+
+
         self.window.request_redraw();
 
-        self.render_state.render(&mut self.debug_options, &self.window)
+        self.render_state.render(&mut self.ui_state, &self.window)
     }
 
     fn handle_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode, is_pressed: bool) {
@@ -218,14 +208,14 @@ impl State {
     }
 
     fn handle_mouse_moved(&mut self, mouse_dx: f64, mouse_dy: f64) {
-        if self.debug_options.debug_enabled {
+        if self.ui_state.debug_enabled {
             return;
         }
         self.world.handle_mouse_movement(mouse_dx, mouse_dy);
     }
 
     fn handle_mouse_key(&mut self, _event_loop: &ActiveEventLoop, key_state: ElementState, button: MouseButton) {
-        if self.debug_options.debug_enabled {
+        if self.ui_state.debug_enabled {
             return;
         }
         self.world.handle_mouse_key(button, key_state);
@@ -240,9 +230,9 @@ impl State {
             .unwrap();
         //println!("Player position: {:?}", player_cam.position.to_debug_string());
 
-        if self.debug_options.debug_enabled {
-            self.debug_options.update_data(DebugData::PlayerPos, player_cam.position.to_debug_string());
-            self.debug_options.update_data(
+        if self.ui_state.debug_enabled {
+            self.ui_state.debug_options.update_data(DebugData::PlayerPos, player_cam.position.to_debug_string());
+            self.ui_state.debug_options.update_data(
                 DebugData::LoadedChunks,
                 self.world.chunk_manager.loaded_chunk_count().to_string()
             );
@@ -261,9 +251,9 @@ impl State {
     }
 
     fn toggle_debug(&mut self) {
-        self.debug_options.debug_enabled = !self.debug_options.debug_enabled;
+        self.ui_state.debug_enabled = !self.ui_state.debug_enabled;
 
-        if !self.debug_options.debug_enabled {
+        if !self.ui_state.debug_enabled {
             let _ = self.window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
             self.window.set_cursor_visible(false);
         } else {
@@ -271,7 +261,7 @@ impl State {
             self.window.set_cursor_visible(true);
         }
 
-        println!("Debugging toggled: {}", self.debug_options.debug_enabled);
+        println!("Debugging toggled: {}", self.ui_state.debug_enabled);
 
         println!("Chunks loaded: {}", self.world.chunk_manager.loaded_chunk_count());
         println!("Chunks meshed: {}", self.render_state.get_meshed_chunks_count()); //world.chunk_manager.meshed_chunk_count());
@@ -355,7 +345,7 @@ impl ApplicationHandler<State> for App {
 
         state.render_state.gui.handle_input(&mut state.window, &event);
         self.fps.update();
-        state.debug_options.update_data(DebugData::Fps, self.fps.current_fps().to_debug_string());
+        state.ui_state.debug_options.update_data(DebugData::Fps, self.fps.current_fps().to_debug_string());
         if self.fps.should_update_window_title() {
             if let Some(state) = &self.state {
                 state.change_window_title(format!("WGPU App - FPS: {:.1}", self.fps.current_fps()));

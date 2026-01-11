@@ -1,3 +1,4 @@
+
 use crate::chunk::Axis;
 
 #[derive(Copy, Clone, Default, PartialEq, Eq, Debug)]
@@ -26,6 +27,14 @@ impl Block {
         match self {
             Self::Empty => false,
             _ => true,
+        }
+    }
+
+    pub fn get_block_data(&self) -> Option<&BlockData> {
+        match self {
+            Block::Empty => None,
+            Block::Opaque(i) => Some(&BLOCK_REGISTRY[*i as usize]),
+            Block::Transparent(i) => Some(&BLOCK_REGISTRY[*i as usize]),
         }
     }
 }
@@ -98,6 +107,15 @@ impl BlockData {
             (Axis::Z, false) => block_coords[2],
         }
     }
+
+    pub fn get_block_base_colour(block: Block) -> [f32;3] {
+        match block {
+            Block::Opaque(i) => BLOCK_REGISTRY[i as usize].base_colour,
+            Block::Transparent(i) => BLOCK_REGISTRY[i as usize].base_colour,
+            Block::Empty => [0.0,0.0,0.0],
+        }
+    }
+
 }
 
 pub static BLOCK_REGISTRY: &[BlockData] = &[

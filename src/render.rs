@@ -1,18 +1,11 @@
 use std::{ collections::HashMap, sync::Arc };
 
 use egui_wgpu::ScreenDescriptor;
-use wgpu::{ Color, SurfaceTarget, SurfaceTexture, util::DeviceExt };
+use wgpu::{ Color, SurfaceTarget, SurfaceTexture, TextureView, util::DeviceExt };
 use winit::window::Window;
 
 use crate::{
-    camera::{ CameraUniform, FpsCamera, Projection },
-    chunk::QuadGroups,
-    chunk_manager::ChunkWithNeighbours,
-    debug::{ DebugData, DebugOptions },
-    gui::{ EguiRenderer, debug_gui, hotbar_ui },
-    mesher,
-    texture,
-    world,
+    camera::{ CameraUniform, FpsCamera, Projection }, chunk::QuadGroups, chunk_manager::ChunkWithNeighbours, debug::{ DebugData, DebugOptions }, gui::{ EguiRenderer, debug_gui, hotbar_ui }, mesher, texture, ui_state::UiState, world
 };
 
 pub struct RenderState {
@@ -112,7 +105,7 @@ impl RenderState {
         let diffuse_bytes = include_bytes!("../assets/block_sprites_1.png");
         let diffuse_texture = texture::Texture
             ::from_bytes(&device, &queue, diffuse_bytes, "block_sprites_1.png")
-            .unwrap(); // CHANGED!
+            .unwrap();
 
         let texture_bind_group_layout = device.create_bind_group_layout(
             &(wgpu::BindGroupLayoutDescriptor {
@@ -139,7 +132,7 @@ impl RenderState {
                 label: Some("texture_bind_group_layout"),
             })
         );
-
+        
         let diffuse_bind_group = device.create_bind_group(
             &(wgpu::BindGroupDescriptor {
                 layout: &texture_bind_group_layout,
@@ -371,7 +364,8 @@ impl RenderState {
             config.format, // TextureFormat
             None, // this can be None
             1, // samples
-            &window // winit Window
+            &window, // winit Window
+            &diffuse_texture.view,
         );
 
         Ok(RenderState {
@@ -408,7 +402,7 @@ impl RenderState {
         })
     }
 
-    pub fn render(&mut self, debug_options: &mut DebugOptions, window: &Window) -> Result<(), wgpu::SurfaceError> {
+    pub fn render(&mut self, ui_state: &mut UiState, window: &Window) -> Result<(), wgpu::SurfaceError> {
         if !self.is_surface_configured {
             return Ok(());
         }
@@ -460,7 +454,7 @@ impl RenderState {
                 })
             );
 
-            if !debug_options.show_wire_frames() {
+            if !ui_state.debug_options.show_wire_frames() {
                 render_pass.set_pipeline(&self.opaque_render_pipeline);
             } else {
                 render_pass.set_pipeline(&self.debug_pipeline);
@@ -490,7 +484,7 @@ impl RenderState {
                     render_pass.draw_indexed(0..mesh.opaque_index_count, 0, 0..1);
                 }*/
 
-                if !debug_options.show_wire_frames() {
+                if !ui_state.debug_options.show_wire_frames() {
                     render_pass.set_pipeline(&self.transparent_render_pipeline);
                 } else {
                     render_pass.set_pipeline(&self.debug_pipeline);
@@ -525,7 +519,7 @@ impl RenderState {
             //render_pass.draw_indexed(0..self.num_indices, 0, 0..1); // 2.
         }
 
-        self.draw_gui(debug_options, &window, &mut encoder, &view);
+        self.draw_gui(ui_state, &window, &mut encoder, &view);
         self.end_frame(encoder, output);
 
         Ok(())
@@ -533,7 +527,7 @@ impl RenderState {
 
     fn draw_gui(
         &mut self,
-        debug_options: &mut DebugOptions,
+        ui_state: &mut UiState,
         window: &Window,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView
@@ -543,19 +537,26 @@ impl RenderState {
             pixels_per_point: window.scale_factor() as f32,
         };
 
-        if debug_options.debug_enabled {
-            debug_options.update_data(DebugData::VertexCount, self.get_vertex_count().to_string());
-            debug_options.update_data(DebugData::MeshedChunks, self.get_meshed_chunks_count().to_string());
-            //debug_options.update_data(DebugData::MeshedChunks, self.get_vertex_count().to_string());
+        //let player_debug_inv = self
 
-            self.gui.draw(&self.device, &self.queue, encoder, window, &view, &screen_descriptor, |ui|
-                debug_gui(ui, debug_options)
-            );
+        // ---- Gather render-state data BEFORE borrowing self.gui mutably ----
+        let debug_enabled = ui_state.debug_enabled;
+        let vertex_count = if debug_enabled { self.get_vertex_count() } else { 0 };
+        let meshed_chunks = if debug_enabled { self.get_meshed_chunks_count() } else { 0 };
+
+        // If you need to update DebugOptions, do it here too (still no gui borrow)
+        if debug_enabled {
+            ui_state.debug_options.update_data(DebugData::VertexCount, vertex_count.to_string());
+            ui_state.debug_options.update_data(DebugData::MeshedChunks, meshed_chunks.to_string());
         }
-
-        self.gui.draw(&self.device, &self.queue, encoder, window, &view, &screen_descriptor, |ui|
-            hotbar_ui(ui)
-        );
+        let atlas_tex = self.gui.atlas_id;
+        // ---- Now borrow gui mutably and DO NOT touch `self` inside closure ----
+        self.gui.draw(&self.device, &self.queue, encoder, window, view, &screen_descriptor, |ctx| {
+            if debug_enabled {
+                debug_gui(ctx, ui_state);
+            }
+            hotbar_ui(ctx,atlas_tex,ui_state);
+        });
     }
 
     fn end_frame(&mut self, encoder: wgpu::CommandEncoder, output: SurfaceTexture) {

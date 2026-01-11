@@ -2,7 +2,8 @@ use std::fmt::format;
 use std::os::raw;
 
 use egui::epaint::Shadow;
-use egui::{ Color32, Context, CursorIcon, Id, Sense, Stroke, Visuals };
+use egui::load::SizedTexture;
+use egui::{ Color32, Context, CursorIcon, Id, Image, ImageSource, Rect, Sense, Stroke, Visuals, pos2 };
 use egui_wgpu::{ RendererOptions, ScreenDescriptor };
 use egui_wgpu::Renderer;
 
@@ -11,54 +12,57 @@ use egui_wgpu::wgpu::{ CommandEncoder, Device, Queue, TextureFormat, TextureView
 use egui_wgpu::wgpu;
 use egui_winit::winit::event::WindowEvent;
 use egui_winit::winit::window::Window;
+use wgpu::Texture;
 
-use crate::block::Block;
+use crate::block::{ Block, BlockData };
 use crate::debug::{ DebugData, DebugOptions };
+use crate::ui_state::UiState;
+use crate::world::DebugInv;
 
-pub fn hotbar_ui(ctx: &Context) {
+pub fn hotbar_ui(ctx: &Context, atlas_id: egui::TextureId, ui_state: &UiState) {
     // egui::Window
-    egui::Area
-        ::new(Id::new("HotBar"))
-        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -20.0))
-        .show(ctx, |ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_black_alpha(120))
-                .corner_radius(8.0)
-                .inner_margin(egui::Margin::same(8))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for i in 0..9 {
-                            let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(40.0), Sense::click());
 
-                            let bg = Color32::from_black_alpha(80);
-                            ui.painter().rect_filled(rect, 4.0, bg);
+    if let Some(debug_inv) = &ui_state.debug_inv {
+        egui::Area
+            ::new(Id::new("HotBar"))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -20.0))
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(Color32::from_black_alpha(120))
+                    .corner_radius(8.0)
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for i in 0..9 {
+                                let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(40.0), Sense::empty());
 
-                            let stroke = if i == 1 /*hotbar.selected*/ {
-                                Stroke::new(2.0, Color32::YELLOW)
-                            } else {
-                                Stroke::new(1.0, Color32::GRAY)
-                            };
-                            ui.painter().rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
+                                let bg = Color32::from_black_alpha(80);
+                                ui.painter().rect_filled(rect, 4.0, bg);
 
-                            /*if resp.clicked() {
-                                hotbar.selected = i;
-                            }*/
+                                let stroke = if i == debug_inv.selected_index /*hotbar.selected*/ {
+                                    Stroke::new(2.0, Color32::YELLOW)
+                                } else {
+                                    Stroke::new(1.0, Color32::GRAY)
+                                };
+                                ui.painter().rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
 
-                            // Placeholder “block color”
-                            // Later: draw an icon here using an atlas
-                            let color = block_debug_color(Block::grass());
-                            ui.painter().circle_filled(rect.center(), 10.0, color);
-                        }
+                                if let Some(block) = debug_inv.blocks[i as usize] {
+                                    //let color = block_debug_color(block);
+                                    //ui.painter().circle_filled(rect.center(), 10.0, color);
+                                    let face_coords = block.get_block_data().unwrap().get_face_tex_coords(&crate::chunk::Axis::Y, &true);
+                                    let uv = [face_coords[0][0],face_coords[0][1], face_coords[3][0],face_coords[3][1]];
+                                    
+                                    paint_sprite_in_rect(ui, rect, atlas_id, uv);
+                                    //hotbar_slot_sprite(ui, atlas_id, uv);
+                                }
+                            }
+                        });
                     });
-                });
-        });
-}
-fn block_debug_color(_b: Block) -> Color32 {
-    // map block type → color for now
-    Color32::LIGHT_GREEN
+            });
+    }
 }
 
-pub fn debug_gui(ui: &Context, debug_options: &mut DebugOptions) {
+pub fn debug_gui(ui: &Context, ui_state: &mut UiState) {
     egui::Window
         ::new("Debug Options")
         // .vscroll(true)
@@ -69,8 +73,8 @@ pub fn debug_gui(ui: &Context, debug_options: &mut DebugOptions) {
         .default_width(800.0)
         .resizable(true)
         .anchor(egui::Align2::LEFT_TOP, [0.0, 0.0])
-        .show(&ui, |mut ui| {
-            for data in debug_options.get_debug_data_formatted() {
+        .show(&ui, |ui| {
+            for data in ui_state.debug_options.get_debug_data_formatted() {
                 ui.label(data);
             }
 
@@ -83,17 +87,63 @@ pub fn debug_gui(ui: &Context, debug_options: &mut DebugOptions) {
             ui.end_row();
 
             if ui.add(egui::Button::new("Toggle Wireframes")).clicked() {
-                debug_options.toggle_wire_frames();
+                ui_state.debug_options.toggle_wire_frames();
             }
 
             ui.end_row();
         });
 }
 
+pub fn paint_sprite_in_rect(
+    ui: &egui::Ui,
+    rect: Rect,
+    atlas_id: egui::TextureId,
+    uv: [f32; 4], // [u0, v0, u1, v1] in 0..1
+) {
+    let [u0, v0, u1, v1] = uv;
+
+    // Optional padding so it doesn't touch border
+    let img_rect = rect.shrink(4.0);
+
+    // Build a textured quad mesh
+    let mut mesh = egui::Mesh::with_texture(atlas_id);
+
+    let min = img_rect.min;
+    let max = img_rect.max;
+
+    // Note: egui UV origin is top-left in normalized coordinates for egui textures.
+    // If yours is upside down, swap v0/v1 (see note below).
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: pos2(min.x, min.y),
+        uv: pos2(u0, v0),
+        color: Color32::WHITE,
+    });
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: pos2(max.x, min.y),
+        uv: pos2(u1, v0),
+        color: Color32::WHITE,
+    });
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: pos2(max.x, max.y),
+        uv: pos2(u1, v1),
+        color: Color32::WHITE,
+    });
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: pos2(min.x, max.y),
+        uv: pos2(u0, v1),
+        color: Color32::WHITE,
+    });
+
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
 pub struct EguiRenderer {
     pub context: Context,
     state: State,
     pub renderer: egui_wgpu::Renderer,
+    pub atlas_id: egui::TextureId,
 }
 
 impl EguiRenderer {
@@ -102,7 +152,8 @@ impl EguiRenderer {
         output_color_format: TextureFormat,
         output_depth_format: Option<TextureFormat>,
         msaa_samples: u32,
-        window: &Window
+        window: &Window,
+        atlas_view: &wgpu::TextureView
     ) -> EguiRenderer {
         let egui_context = Context::default();
         let id = egui_context.viewport_id();
@@ -130,12 +181,15 @@ impl EguiRenderer {
             predictable_texture_filtering: false,
         };
         //let renderer = egui_wgpu::Renderer::new(&device, surface_format, None, 1);
-        let egui_renderer = egui_wgpu::Renderer::new(&device, output_color_format, render_options);
+        let mut egui_renderer = egui_wgpu::Renderer::new(&device, output_color_format, render_options);
+
+        let atlas_id = egui_renderer.register_native_texture(device, atlas_view, wgpu::FilterMode::Nearest);
 
         EguiRenderer {
             context: egui_context,
             state: egui_state,
             renderer: egui_renderer,
+            atlas_id,
         }
     }
 

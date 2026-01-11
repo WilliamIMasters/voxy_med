@@ -9,6 +9,7 @@ use crate::{
     engine::{ input:: WorldInputHandler , update::Updateable },
 };
 
+#[deprecated]
 pub struct Player {
     pub camera: FpsCamera,
     pub controller: FpsCameraController,

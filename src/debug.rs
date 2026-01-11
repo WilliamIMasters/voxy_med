@@ -5,15 +5,13 @@ use strum::IntoEnumIterator;
 use strum_macros::EnumIter;
 
 pub struct DebugOptions {
-    pub debug_enabled: bool,
     show_wire_frames: bool,
-
     debug_data: HashMap<DebugData, String>,
 }
 
 impl DebugOptions {
     pub fn default() -> Self {
-        Self { debug_enabled: false, show_wire_frames: false, debug_data: HashMap::default() }
+        Self { show_wire_frames: false, debug_data: HashMap::default() }
     }
 
     pub fn show_wire_frames(&self) -> bool {

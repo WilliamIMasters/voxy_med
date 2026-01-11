@@ -4,7 +4,7 @@ use winit::keyboard::KeyCode;
 
 use crate::{
     block::Block,
-    camera::FpsCamera,
+    camera::{ self, FpsCamera },
     chunk_manager::{ ChunkManager, LocalBlockPos },
     ecs::{ Ecs, basic_components::{ PlayerTag, Transform, Velocity } },
     engine::{ input::{ InputHandler, WorldInputHandler }, update::Updateable },
@@ -20,6 +20,55 @@ pub struct World {
     pub ecs: Ecs,
 
     pub chunk_manager: ChunkManager,
+}
+#[derive(Clone, Debug)]
+pub struct DebugInv {
+    pub blocks: [Option<Block>; 10],
+    pub selected_index: u8,
+}
+impl DebugInv {
+    pub fn new() -> Self {
+        Self {
+            blocks: [
+                Some(Block::grass()),
+                Some(Block::dirt()),
+                Some(Block::stone()),
+                Some(Block::birch_log()),
+                Some(Block::birch_leaves()),
+                Some(Block::lead_glass()),
+                Some(Block::water()),
+                None,
+                None,
+                None,
+            ],
+            selected_index: 0,
+        }
+    }
+
+    pub fn get_selected_block(&self) -> Option<Block> {
+        return self.blocks[self.selected_index as usize];
+    }
+}
+
+impl World {
+    pub fn new() -> Self {
+        let world_generator = crate::world_generator::WorldGenerator::new(123);
+        let chunk_manager = ChunkManager::new(world_generator);
+
+        let mut ecs = Ecs::new();
+
+        let player = ecs.spawn();
+        let camera = camera::FpsCamera::new((0.0, 5.0, 10.0), cgmath::Deg(-90.0), cgmath::Deg(-20.0));
+        ecs.add_component(player, camera);
+        ecs.add_component(player, PlayerTag);
+        ecs.add_component(player, Transform::new(0.0, 5.0, 10.0));
+        ecs.add_component(player, Velocity::new());
+        ecs.add_component(player, DebugInv::new());
+
+        ecs.insert_resource(InputState::new());
+
+        Self { ecs, chunk_manager }
+    }
 }
 
 impl InputHandler for World {
@@ -48,6 +97,7 @@ impl Updateable for World {
     fn update(&mut self, dt: std::time::Duration) {
         // self.player.update(dt);
 
+        hot_bar_input_system(&mut self.ecs, dt.as_secs_f32());
         fps_controller_system(&mut self.ecs, dt.as_secs_f32());
         load_chunks_around_player_system(&mut self.ecs, dt.as_secs_f32(), &mut self.chunk_manager);
         fps_interaction_system(&mut self.ecs, dt.as_secs_f32(), &mut self.chunk_manager);
@@ -195,6 +245,12 @@ pub fn fps_controller_system(ecs: &mut Ecs, dt: f32) {
 }
 
 pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut ChunkManager) {
+
+    let player_index = match ecs.first_entity_with::<PlayerTag>() {
+        Some(p) => p.0 as usize,
+        None => return,
+    };
+
     let (resources, components) = ecs.split();
 
     let input = resources.get::<InputState>().unwrap();
@@ -208,23 +264,11 @@ pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut Chunk
 
     let transform_storage = components.storage::<Transform>().unwrap();
     let fps_cam_storage = components.storage::<FpsCamera>().unwrap();
-    let tag_storage = components.storage::<PlayerTag>().unwrap();
+    let debug_inv_storage = components.storage::<DebugInv>().unwrap();
 
-    let mut transforms = transform_storage.data.borrow();
-    let mut fps_cams = fps_cam_storage.data.borrow();
-    let tags = tag_storage.data.borrow();
+    let transforms = transform_storage.data.borrow();
+    let fps_cams = fps_cam_storage.data.borrow();
 
-    let possible_player_index = tags
-        .iter()
-        .enumerate()
-        .find(|(_, tag)| tag.is_some())
-        .map(|(i, _)| i);
-    let player_index = match possible_player_index {
-        Some(pi) => pi,
-        None => {
-            return;
-        }
-    };
 
     let transform = match &transforms[player_index] {
         Some(t) => t,
@@ -240,7 +284,6 @@ pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut Chunk
     };
 
     if just_left_clicked {
-        println!("Attempting to break block!");
         if
             let Some((hit_pos, _side)) = raycast(transform.position, fps_cam.forward(), 8, |pos| {
                 chunk_manager.get_block_global(pos.x, pos.y, pos.z)
@@ -251,15 +294,70 @@ pub fn fps_interaction_system(ecs: &mut Ecs, _dt: f32, chunk_manager: &mut Chunk
             chunk_manager.set_block_global(hit_pos.x, hit_pos.y, hit_pos.z, crate::block::Block::Empty);
         }
     } else if just_right_clicked {
-        println!("Attempting to place block!");
+        
         if
             let Some((hit_pos, side)) = raycast(transform.position, fps_cam.forward(), 8, |pos| {
                 chunk_manager.get_block_global(pos.x, pos.y, pos.z)
             })
         {
-            // self.raycast(&chunk_manager) {
+            let debug_invs = &debug_inv_storage.data.borrow();
+            // gets selected block in hotbar
+            let debug_inv = match &debug_invs[player_index] {
+                Some(b) => b,
+                None => return,
+            };
+            let block = match debug_inv.get_selected_block() {
+                Some(b) => b,
+                None => return,
+            };
+
             let place_pos = hit_pos + side.to_vec3();
-            chunk_manager.set_block_global(place_pos.x, place_pos.y, place_pos.z, crate::block::Block::birch_log());
+            chunk_manager.set_block_global(place_pos.x, place_pos.y, place_pos.z, block);
         }
     }
+}
+
+pub fn hot_bar_input_system(ecs: &mut Ecs, _dt:f32) {
+
+    let player_index = match ecs.first_entity_with::<PlayerTag>() {
+        Some(p) => p.0 as usize,
+        None => return,
+    };
+
+    let (resources, components) = ecs.split();
+
+    let input = resources.get::<InputState>().unwrap();
+
+    let inv_storage = components.storage::<DebugInv>().unwrap();
+
+    let mut invs = inv_storage.data.borrow_mut();
+
+    let player_inv = match &mut invs[player_index] {
+        Some(p) => p,
+        None => return,
+    };
+
+    if input.is_just_down(KeyCode::Digit1) {
+        player_inv.selected_index = 0;
+    } else if input.is_just_down(KeyCode::Digit2) {
+        player_inv.selected_index = 1;
+    }else if input.is_just_down(KeyCode::Digit3) {
+        player_inv.selected_index = 2;
+    }else if input.is_just_down(KeyCode::Digit4) {
+        player_inv.selected_index = 3;
+    }else if input.is_just_down(KeyCode::Digit5) {
+        player_inv.selected_index = 4;
+    }else if input.is_just_down(KeyCode::Digit6) {
+        player_inv.selected_index = 5;
+    }else if input.is_just_down(KeyCode::Digit7) {
+        player_inv.selected_index = 6;
+    }else if input.is_just_down(KeyCode::Digit8) {
+        player_inv.selected_index = 7;
+    }else if input.is_just_down(KeyCode::Digit9) {
+        player_inv.selected_index = 8;
+    }else if input.is_just_down(KeyCode::Digit0) {
+        player_inv.selected_index = 9;
+    }
+
+
 }
