@@ -14,6 +14,7 @@ use crate::camera::FpsCamera;
 use crate::chunk_manager::ColumnData;
 use crate::ecs::basic_components::{ PlayerTag };
 use crate::mesher::{ ColumnMeshJob, column_mesh_worker};
+use crate::render::CameraRenderData;
 use crate::ui_state::UiState;
 use crate::world::DebugInv;
 use crate::{
@@ -162,9 +163,9 @@ impl State {
             }
         }
 
+        let player = self.world.ecs.first_entity_with::<PlayerTag>();
         {
             //time_scope!("creating ui state");
-            let player = self.world.ecs.first_entity_with::<PlayerTag>();
             if let Some(player_debug_inv) = self.world.ecs.get_component::<DebugInv>(player.unwrap()) {
                 self.ui_state.debug_inv = Some(player_debug_inv.clone());
             }
@@ -172,7 +173,19 @@ impl State {
         {
             //time_scope!("wgpu redner");
             self.window.request_redraw();
-            self.render_state.render(&mut self.ui_state, &self.window)
+            let player_cam = match player {
+                Some(p) => self.world.ecs.get_component::<FpsCamera>(p),
+                None => None,
+            };
+
+            let camera_render_data = match player_cam {
+                Some(pc) => Some(CameraRenderData {
+                position: pc.position,
+                forward: pc.forward(),
+            }),
+                None => None,
+            };
+            self.render_state.render(&mut self.ui_state, &self.window, camera_render_data)
         }
     }
 

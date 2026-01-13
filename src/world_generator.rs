@@ -58,9 +58,6 @@ impl WorldGenerator {
 
         Self {
             generator,
-            /*seed,
-            terrain_noise: Perlin::new(seed),
-            tree_noise: Perlin::new(seed + 1),*/
         }
     }
 
