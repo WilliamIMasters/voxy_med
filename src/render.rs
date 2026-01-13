@@ -5,7 +5,7 @@ use wgpu::{ Color, SurfaceTarget, SurfaceTexture, TextureView, util::DeviceExt }
 use winit::window::Window;
 
 use crate::{
-    camera::{ CameraUniform, FpsCamera, Projection }, chunk::QuadGroups, chunk_manager::ChunkWithNeighbours, debug::{ DebugData, DebugOptions }, gui::{ EguiRenderer, debug_gui, hotbar_ui }, mesher, texture, ui_state::UiState, world
+    camera::{ CameraUniform, FpsCamera, Projection }, chunk::QuadGroups, chunk_manager::ChunkWithNeighbours, debug_data::{ DebugData, DebugOptions }, gui::{ EguiRenderer, debug_gui, hotbar_ui }, mesher, texture, ui_state::UiState, world
 };
 
 pub struct RenderState {
@@ -948,6 +948,18 @@ impl MeshData {
             transparent_indices,
         }
     }
+}
+
+pub struct ChunkColumnMeshBuffer {
+    pub opaque_vertex_buffer: wgpu::Buffer,
+    pub opaque_index_buffer: wgpu::Buffer,
+    pub opaque_index_count: u32,
+    pub opaque_vertex_count: u32,
+
+    pub transparent_vertex_buffer: wgpu::Buffer,
+    pub transparent_index_buffer: wgpu::Buffer,
+    pub transparent_index_count: u32,
+    pub transparent_vertex_count: u32,
 }
 
 pub struct WorldMeshBuffers {

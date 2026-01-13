@@ -22,7 +22,7 @@ use crate::world::DebugInv;
 use crate::{
     camera::Projection,
     chunk_manager::ChunkManager,
-    debug::{ DebugData, DebugOptions, ToDebugString },
+    debug_data::{ DebugData, DebugOptions, ToDebugString },
     engine::{ input::{ InputHandler, WorldInputHandler }, update::Updateable },
     player::Player,
     render::RenderState,
@@ -34,7 +34,7 @@ mod block;
 mod camera;
 pub mod chunk;
 mod chunk_manager;
-mod debug;
+mod debug_data;
 mod ecs;
 mod engine;
 mod fps;
@@ -49,6 +49,7 @@ pub mod world_generator;
 mod logger;
 mod raycast;
 mod ui_state;
+mod debug;
 
 pub struct State {
     render_state: RenderState,
@@ -67,8 +68,7 @@ pub struct State {
 
 impl State {
     async fn new(window: Arc<Window>) -> anyhow::Result<State> {
-
-        window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
+        let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined);
         window.set_cursor_visible(false);
         let size = window.inner_size();
 
@@ -125,22 +125,26 @@ impl State {
     }
 
     pub fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
-        let dirty = self.world.chunk_manager.take_dirty_chunks(8);
+        time_scope!("frame total");
+        {
+            time_scope!("take dirty + send");
+            let dirty = self.world.chunk_manager.take_dirty_chunks(8);
 
-        for pos in dirty {
-            let Some(chunk) = self.world.chunk_manager.get_chunk(pos) else {
-                continue;
-            };
-            let neighbours = self.world.chunk_manager.collect_neighbours(pos);
+            for pos in dirty {
+                let Some(chunk) = self.world.chunk_manager.get_chunk(pos) else {
+                    continue;
+                };
+                let neighbours = self.world.chunk_manager.collect_neighbours(pos);
 
-            if
-                let Err(err) = self.mesh_job_sender.send(MeshJob {
-                    chunk_pos: IVec3::new(pos.0, pos.1, pos.2),
-                    chunk: chunk.data.clone(),
-                    neighbours: neighbours,
-                })
-            {
-                logger::log(format!("Mesh worker channel closed: {:?}", err));
+                if
+                    let Err(err) = self.mesh_job_sender.send(MeshJob {
+                        chunk_pos: IVec3::new(pos.0, pos.1, pos.2),
+                        chunk: chunk.data.clone(),
+                        neighbours: neighbours,
+                    })
+                {
+                    logger::log(format!("Mesh worker channel closed: {:?}", err));
+                }
             }
         }
 
@@ -156,24 +160,27 @@ impl State {
         let mut world_updated = false;
         let mut processed = 0usize;
         let max_results_per_frame = 8;
-
-        while processed < max_results_per_frame {
-            match self.mesh_job_receiver.try_recv() {
-                Ok(result) => {
-                    self.render_state.upload_chunk_mesh(
-                        (result.chunk_pos.x, result.chunk_pos.y, result.chunk_pos.z),
-                        result.mesh
-                    );
-                    world_updated = true;
-                    processed += 1;
-                }
-                Err(_) => {
-                    break;
+        {
+            time_scope!("receive + upload mesh");
+            while processed < max_results_per_frame {
+                match self.mesh_job_receiver.try_recv() {
+                    Ok(result) => {
+                        self.render_state.upload_chunk_mesh(
+                            (result.chunk_pos.x, result.chunk_pos.y, result.chunk_pos.z),
+                            result.mesh
+                        );
+                        world_updated = true;
+                        processed += 1;
+                    }
+                    Err(_) => {
+                        break;
+                    }
                 }
             }
         }
 
         if world_updated {
+            time_scope!("update world mesh buffer");
             //let now = Instant::now();
             self.render_state.update_world_mesh_buffer();
 
@@ -186,13 +193,12 @@ impl State {
             if let Some(player_debug_inv) = self.world.ecs.get_component::<DebugInv>(player.unwrap()) {
                 self.ui_state.debug_inv = Some(player_debug_inv.clone());
             }
-            
         }
-
-
-        self.window.request_redraw();
-
-        self.render_state.render(&mut self.ui_state, &self.window)
+        {
+            time_scope!("wgpu redner");
+            self.window.request_redraw();
+            self.render_state.render(&mut self.ui_state, &self.window)
+        }
     }
 
     fn handle_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode, is_pressed: bool) {
@@ -219,8 +225,10 @@ impl State {
             return;
         }
         match delta {
-            MouseScrollDelta::LineDelta(x, y) =>self.world.handle_scroll_delta(y),
-            MouseScrollDelta::PixelDelta(physical_position) => return,
+            MouseScrollDelta::LineDelta(x, y) => self.world.handle_scroll_delta(y),
+            MouseScrollDelta::PixelDelta(physical_position) => {
+                return;
+            }
         }
     }
 

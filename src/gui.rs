@@ -15,7 +15,7 @@ use egui_winit::winit::window::Window;
 use wgpu::Texture;
 
 use crate::block::{ Block, BlockData };
-use crate::debug::{ DebugData, DebugOptions };
+use crate::debug_data::{ DebugData, DebugOptions };
 use crate::ui_state::UiState;
 use crate::world::DebugInv;
 

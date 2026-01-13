@@ -1,4 +1,4 @@
-use crate::{debug::DebugOptions, world::DebugInv};
+use crate::{debug_data::DebugOptions, world::DebugInv};
 
 
 
