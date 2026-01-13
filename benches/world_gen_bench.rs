@@ -1,19 +1,16 @@
 use std::time::Instant;
 
-use criterion::{ BatchSize, Criterion, black_box, criterion_group, criterion_main };
+use criterion::{ Criterion, criterion_group, criterion_main };
 
 use glam::IVec3;
-use noise::Perlin;
 use voxy_med::{
-    chunk::{Chunk, ChunkData},
+    chunk::ChunkData,
     world_generator::{
-        CompositeGenerator,
         TerrainGenerator,
         TopGrassGenerator,
         WaterGenerator,
         WorldGenProperties,
         WorldGenStep,
-        WorldGenerator,
     },
 };
 

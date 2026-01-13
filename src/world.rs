@@ -1,5 +1,5 @@
-use cgmath::{ Rad, num_traits::clamp };
-use glam::{ IVec3, Vec3 };
+use cgmath::{ Rad };
+use glam::{ Vec3 };
 use winit::keyboard::KeyCode;
 
 use crate::{
@@ -7,10 +7,8 @@ use crate::{
     camera::{ self, FpsCamera },
     chunk_manager::{ ChunkManager, LocalBlockPos },
     ecs::{ Ecs, basic_components::{ PlayerTag, Transform, Velocity } },
-    engine::{ input::{ InputHandler, WorldInputHandler }, update::Updateable },
-    fps,
+    engine::{ input::{ InputHandler }, update::Updateable },
     input_state::InputState,
-    player::{ self, Player },
     raycast::raycast,
 };
 

@@ -93,6 +93,14 @@ impl BlockData {
         })
     }
 
+    pub fn get_block_name(block: Block) -> &'static str {
+        match block {
+            Block::Opaque(i) => BLOCK_REGISTRY[i as usize].name,
+            Block::Transparent(i) => BLOCK_REGISTRY[i as usize].name,
+            Block::Empty => "",
+        }
+    }
+
     pub fn get_face_tex_coords(&self, axis: &Axis, is_pos: &bool) -> [[f32;2];4]{
 
         

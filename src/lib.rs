@@ -1,7 +1,5 @@
 use crossbeam_channel::unbounded;
-use glam::{IVec2, IVec3};
-use log::{ Log, logger };
-use std::fmt::format;
+use glam::{IVec2};
 use std::sync::Arc;
 use std::time::{ Duration, Instant };
 use winit::{
@@ -14,21 +12,16 @@ use winit::{
 
 use crate::camera::FpsCamera;
 use crate::chunk_manager::ColumnData;
-use crate::ecs::Ecs;
-use crate::ecs::basic_components::{ PlayerTag, Transform, Velocity };
-use crate::input_state::InputState;
-use crate::mesher::{ ColumnMeshJob, MeshJob, column_mesh_worker, mesh_worker };
+use crate::ecs::basic_components::{ PlayerTag };
+use crate::mesher::{ ColumnMeshJob, column_mesh_worker};
 use crate::ui_state::UiState;
 use crate::world::DebugInv;
 use crate::{
     camera::Projection,
-    chunk_manager::ChunkManager,
-    debug_data::{ DebugData, DebugOptions, ToDebugString },
-    engine::{ input::{ InputHandler, WorldInputHandler }, update::Updateable },
-    player::Player,
+    debug_data::{ DebugData, ToDebugString },
+    engine::{ input:: InputHandler , update::Updateable },
     render::RenderState,
     world::World,
-    world_generator::WorldGenerator,
 };
 
 mod block;
@@ -42,7 +35,6 @@ mod fps;
 mod gui;
 mod input_state;
 mod mesher;
-mod player;
 mod render;
 mod texture;
 mod world;
@@ -103,7 +95,7 @@ impl State {
                     projection: projection_res.clone(),
 
                     ui_state,
-                    //debug_options: DebugOptions::default(),
+
                     world,
                     mesh_job_sender: mesh_job_tx,
                     mesh_job_receiver: mesh_result_rx,
@@ -152,15 +144,6 @@ impl State {
             }
         }
 
-        // let mut world_updated = false;
-        // while let Ok(result) = self.mesh_job_receiver.try_recv() {
-        //     self.render_state.upload_chunk_mesh(
-        //         (result.chunk_pos.x, result.chunk_pos.y, result.chunk_pos.z),
-        //         result.mesh
-        //     );
-        //     world_updated = true;
-        // }
-
         
         let mut processed = 0usize;
         let max_results_per_frame = 1;
@@ -169,12 +152,7 @@ impl State {
             while processed < max_results_per_frame {
                 match self.mesh_job_receiver.try_recv() {
                     Ok(result) => {
-                        println!("Received chunk column mesh: {:?}", result.column_pos);
                         self.render_state.upload_column_meshes(result);
-                        /*self.render_state.upload_chunk_mesh(
-                            (result.chunk_pos.x, result.chunk_pos.y, result.chunk_pos.z),
-                            result.mesh
-                        );*/
                         processed += 1;
                     }
                     Err(_) => {
@@ -184,16 +162,8 @@ impl State {
             }
         }
 
-        /*if world_updated {
-            time_scope!("update world mesh buffer");
-            //let now = Instant::now();
-            self.render_state.update_world_mesh_buffer();
-
-            //let res = now.elapsed().as_millis();
-            //println!("MeshBufferUpdate : {:?}", res);
-        }*/
-
         {
+            //time_scope!("creating ui state");
             let player = self.world.ecs.first_entity_with::<PlayerTag>();
             if let Some(player_debug_inv) = self.world.ecs.get_component::<DebugInv>(player.unwrap()) {
                 self.ui_state.debug_inv = Some(player_debug_inv.clone());
@@ -230,8 +200,8 @@ impl State {
             return;
         }
         match delta {
-            MouseScrollDelta::LineDelta(x, y) => self.world.handle_scroll_delta(y),
-            MouseScrollDelta::PixelDelta(physical_position) => {
+            MouseScrollDelta::LineDelta(_x, y) => self.world.handle_scroll_delta(y),
+            MouseScrollDelta::PixelDelta(_physical_position) => {
                 return;
             }
         }
@@ -245,13 +215,12 @@ impl State {
     }
 
     fn update(&mut self, dt: Duration) {
-        //self.camera_controller.update_camera(&mut self.camera, dt);
+        
         self.world.update(dt);
 
         let player_cam = self.world.ecs
             .get_component::<FpsCamera>(self.world.ecs.first_entity_with::<PlayerTag>().unwrap())
             .unwrap();
-        //println!("Player position: {:?}", player_cam.position.to_debug_string());
 
         if self.ui_state.debug_enabled {
             self.ui_state.debug_options.update_data(DebugData::PlayerPos, player_cam.position.to_debug_string());
@@ -296,7 +265,6 @@ pub struct App {
     state: Option<State>,
     fps: fps::FpsCounter,
 
-    last_update: Instant,
     last_render: Instant,
 }
 
@@ -306,7 +274,6 @@ impl App {
             state: None,
             fps: fps::FpsCounter::new(),
             last_render: Instant::now(),
-            last_update: Instant::now(),
         }
     }
 }

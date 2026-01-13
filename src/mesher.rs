@@ -1,44 +1,13 @@
-use std::{ collections::HashMap, sync::Arc };
+use std::collections::HashMap;
 
-use glam::{ IVec2, IVec3 };
+use glam::IVec2;
 
 use crate::{
-    chunk::{ self, Chunk, ChunkData },
-    chunk_manager::{ self, ChunkColumn, ColumnData, NeighbourChunks, NeighbourColumns },
+    chunk_manager::{ self, ColumnData, NeighbourChunks, NeighbourColumns },
     render::MeshData,
 };
 
-use crossbeam_channel::{ Receiver, Sender, unbounded };
-
-pub struct MeshJob {
-    pub chunk_pos: IVec3,
-    pub chunk: Arc<ChunkData>,
-    pub neighbours: NeighbourChunks,
-}
-
-pub struct MeshResult {
-    pub chunk_pos: IVec3,
-    pub mesh: MeshData,
-}
-
-pub fn mesh_worker(job_rx: Receiver<MeshJob>, result_tx: Sender<MeshResult>) {
-    while let Ok(job) = job_rx.recv() {
-        let quad_groups = job.chunk.generate_quadgroup(&job.neighbours);
-
-        let chunk_with_neighbours = chunk_manager::ChunkWithNeighbours {
-            center: job.chunk,
-            neighbours: job.neighbours,
-        };
-
-        let mesh = MeshData::from_quad_groups(
-            &quad_groups,
-            (job.chunk_pos.x, job.chunk_pos.y, job.chunk_pos.z),
-            chunk_with_neighbours
-        );
-
-        let _ = result_tx.send(MeshResult { chunk_pos: job.chunk_pos, mesh });
-    }
-}
+use crossbeam_channel::{ Receiver, Sender };
 
 pub struct ColumnMeshJob {
     pub column_pos: IVec2,
@@ -121,3 +90,34 @@ pub fn column_mesh_worker(job_rx: Receiver<ColumnMeshJob>, result_tx: Sender<Col
         let _ = result_tx.send(MeshResult { chunk_pos: job.chunk_pos, mesh });*/
     }
 }
+
+
+/*pub struct MeshJob {
+    pub chunk_pos: IVec3,
+    pub chunk: Arc<ChunkData>,
+    pub neighbours: NeighbourChunks,
+}
+
+pub struct MeshResult {
+    pub chunk_pos: IVec3,
+    pub mesh: MeshData,
+}
+
+pub fn mesh_worker(job_rx: Receiver<MeshJob>, result_tx: Sender<MeshResult>) {
+    while let Ok(job) = job_rx.recv() {
+        let quad_groups = job.chunk.generate_quadgroup(&job.neighbours);
+
+        let chunk_with_neighbours = chunk_manager::ChunkWithNeighbours {
+            center: job.chunk,
+            neighbours: job.neighbours,
+        };
+
+        let mesh = MeshData::from_quad_groups(
+            &quad_groups,
+            (job.chunk_pos.x, job.chunk_pos.y, job.chunk_pos.z),
+            chunk_with_neighbours
+        );
+
+        let _ = result_tx.send(MeshResult { chunk_pos: job.chunk_pos, mesh });
+    }
+}*/
