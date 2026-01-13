@@ -1,5 +1,5 @@
 use crossbeam_channel::unbounded;
-use glam::IVec3;
+use glam::{IVec2, IVec3};
 use log::{ Log, logger };
 use std::fmt::format;
 use std::sync::Arc;
@@ -13,10 +13,11 @@ use winit::{
 };
 
 use crate::camera::FpsCamera;
+use crate::chunk_manager::ColumnData;
 use crate::ecs::Ecs;
 use crate::ecs::basic_components::{ PlayerTag, Transform, Velocity };
 use crate::input_state::InputState;
-use crate::mesher::{ MeshJob, mesh_worker };
+use crate::mesher::{ ColumnMeshJob, MeshJob, column_mesh_worker, mesh_worker };
 use crate::ui_state::UiState;
 use crate::world::DebugInv;
 use crate::{
@@ -60,8 +61,11 @@ pub struct State {
     ui_state: UiState,
     //debug_options: debug::DebugOptions,
 
-    mesh_job_sender: crossbeam_channel::Sender<mesher::MeshJob>,
-    mesh_job_receiver: crossbeam_channel::Receiver<mesher::MeshResult>,
+    //mesh_job_sender: crossbeam_channel::Sender<mesher::MeshJob>,
+    //mesh_job_receiver: crossbeam_channel::Receiver<mesher::MeshResult>,
+
+    mesh_job_sender: crossbeam_channel::Sender<mesher::ColumnMeshJob>,
+    mesh_job_receiver: crossbeam_channel::Receiver<mesher::ColumnMeshResult>,
 
     world: World,
 }
@@ -86,7 +90,7 @@ impl State {
         let (mesh_result_tx, mesh_result_rx) = unbounded();
 
         std::thread::spawn(move || {
-            mesh_worker(mesh_job_rx, mesh_result_tx);
+            column_mesh_worker(mesh_job_rx, mesh_result_tx);
         });
 
         let ui_state = UiState::new();
@@ -125,21 +129,21 @@ impl State {
     }
 
     pub fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
-        time_scope!("frame total");
+        //time_scope!("frame total");
         {
-            time_scope!("take dirty + send");
-            let dirty = self.world.chunk_manager.take_dirty_chunks(8);
+            //time_scope!("take dirty + send");
+            let dirty = self.world.chunk_manager.take_dirty_columns(8);
 
-            for pos in dirty {
-                let Some(chunk) = self.world.chunk_manager.get_chunk(pos) else {
+            for col in dirty {
+                let Some(column) = self.world.chunk_manager.get_column(col) else {
                     continue;
                 };
-                let neighbours = self.world.chunk_manager.collect_neighbours(pos);
+                let neighbours = self.world.chunk_manager.collect_neighbour_columns(col);
 
                 if
-                    let Err(err) = self.mesh_job_sender.send(MeshJob {
-                        chunk_pos: IVec3::new(pos.0, pos.1, pos.2),
-                        chunk: chunk.data.clone(),
+                    let Err(err) = self.mesh_job_sender.send(ColumnMeshJob {
+                        column_pos: IVec2::new(col.0, col.1),
+                        column_data: ColumnData::from_column(Some(column)).unwrap(),
                         neighbours: neighbours,
                     })
                 {
@@ -157,19 +161,20 @@ impl State {
         //     world_updated = true;
         // }
 
-        let mut world_updated = false;
+        
         let mut processed = 0usize;
-        let max_results_per_frame = 8;
+        let max_results_per_frame = 1;
         {
-            time_scope!("receive + upload mesh");
+            //time_scope!("receive + upload mesh");
             while processed < max_results_per_frame {
                 match self.mesh_job_receiver.try_recv() {
                     Ok(result) => {
-                        self.render_state.upload_chunk_mesh(
+                        println!("Received chunk column mesh: {:?}", result.column_pos);
+                        self.render_state.upload_column_meshes(result);
+                        /*self.render_state.upload_chunk_mesh(
                             (result.chunk_pos.x, result.chunk_pos.y, result.chunk_pos.z),
                             result.mesh
-                        );
-                        world_updated = true;
+                        );*/
                         processed += 1;
                     }
                     Err(_) => {
@@ -179,14 +184,14 @@ impl State {
             }
         }
 
-        if world_updated {
+        /*if world_updated {
             time_scope!("update world mesh buffer");
             //let now = Instant::now();
             self.render_state.update_world_mesh_buffer();
 
             //let res = now.elapsed().as_millis();
             //println!("MeshBufferUpdate : {:?}", res);
-        }
+        }*/
 
         {
             let player = self.world.ecs.first_entity_with::<PlayerTag>();
@@ -195,7 +200,7 @@ impl State {
             }
         }
         {
-            time_scope!("wgpu redner");
+            //time_scope!("wgpu redner");
             self.window.request_redraw();
             self.render_state.render(&mut self.ui_state, &self.window)
         }

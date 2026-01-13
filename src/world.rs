@@ -117,12 +117,13 @@ pub fn load_chunks_around_player_system(ecs: &mut Ecs, _dt: f32, chunk_manager: 
         .and_then(|player_entity| { ecs.get_component::<Transform>(player_entity).map(|transform| transform.position) })
         .unwrap_or(glam::Vec3::ZERO);
 
-    let play_chunk_position = LocalBlockPos::from_global_vec3(player_global_pos).chunk_pos;
+    let player_chunk_position = LocalBlockPos::from_global_vec3(player_global_pos).chunk_pos;
+    let player_column_position = glam::IVec2::new(player_chunk_position.x, player_chunk_position.z);
 
-    let required_chunks = ChunkManager::required_chunks_around_pos(play_chunk_position, PLAYER_CHUNK_LOAD_RADIUS);
+    let required_columns = ChunkManager::required_chunk_columns_around_pos(player_column_position, PLAYER_CHUNK_LOAD_RADIUS);
 
-    for chunk_pos in required_chunks {
-        chunk_manager.load_chunk_if_not_loaded(&chunk_pos);
+    for column_pos in required_columns {
+        chunk_manager.load_column_if_not_loaded(&column_pos);
     }
 
     /*let existing = self.chunk_manager.get_chunk_statuses();

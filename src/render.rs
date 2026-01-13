@@ -5,7 +5,15 @@ use wgpu::{ Color, SurfaceTarget, SurfaceTexture, TextureView, util::DeviceExt }
 use winit::window::Window;
 
 use crate::{
-    camera::{ CameraUniform, FpsCamera, Projection }, chunk::QuadGroups, chunk_manager::ChunkWithNeighbours, debug_data::{ DebugData, DebugOptions }, gui::{ EguiRenderer, debug_gui, hotbar_ui }, mesher, texture, ui_state::UiState, world
+    camera::{ CameraUniform, FpsCamera, Projection },
+    chunk::QuadGroups,
+    chunk_manager::ChunkWithNeighbours,
+    debug_data::{ DebugData, DebugOptions },
+    gui::{ EguiRenderer, debug_gui, hotbar_ui },
+    mesher::{ self, ColumnMeshResult },
+    texture,
+    ui_state::UiState,
+    world,
 };
 
 pub struct RenderState {
@@ -35,7 +43,8 @@ pub struct RenderState {
 
     // pub chunk_meshes: HashMap<(i32, i32, i32), ChunkMesh>,
     pub chunk_meshes: HashMap<(i32, i32, i32), MeshData>,
-    pub world_mesh_buffers: Option<WorldMeshBuffers>,
+    pub column_buffers: HashMap<(i32, i32), ChunkColumnMeshBuffer>,
+    //pub world_mesh_buffers: Option<WorldMeshBuffers>,
 
     pub gui: EguiRenderer,
 }
@@ -132,7 +141,7 @@ impl RenderState {
                 label: Some("texture_bind_group_layout"),
             })
         );
-        
+
         let diffuse_bind_group = device.create_bind_group(
             &(wgpu::BindGroupDescriptor {
                 layout: &texture_bind_group_layout,
@@ -365,7 +374,7 @@ impl RenderState {
             None, // this can be None
             1, // samples
             &window, // winit Window
-            &diffuse_texture.view,
+            &diffuse_texture.view
         );
 
         Ok(RenderState {
@@ -396,7 +405,8 @@ impl RenderState {
             camera_bind_group,
 
             chunk_meshes,
-            world_mesh_buffers: None,
+            //world_mesh_buffers: None,
+            column_buffers: [].into(),
 
             gui,
         })
@@ -407,7 +417,7 @@ impl RenderState {
             return Ok(());
         }
 
-        if self.world_mesh_buffers.is_none() {
+        if self.column_buffers.is_empty() {
             return Ok(());
         }
 
@@ -463,7 +473,35 @@ impl RenderState {
             render_pass.set_bind_group(0, &self.diffuse_bind_group, &[]);
             render_pass.set_bind_group(1, &self.camera_bind_group, &[]);
 
-            if let Some(world_mesh_buffers) = &self.world_mesh_buffers {
+            for (pos, column_buffer) in &self.column_buffers {
+                if column_buffer.opaque_index_count > 0 {
+                    render_pass.set_vertex_buffer(0, column_buffer.opaque_vertex_buffer.slice(..));
+                    render_pass.set_index_buffer(
+                        column_buffer.opaque_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint32
+                    );
+                    render_pass.draw_indexed(0..column_buffer.opaque_index_count, 0, 0..1);
+                }
+            }
+
+            if !ui_state.debug_options.show_wire_frames() {
+                render_pass.set_pipeline(&self.transparent_render_pipeline);
+            } else {
+                render_pass.set_pipeline(&self.debug_pipeline);
+            }
+
+            for (pos, column_buffer) in &self.column_buffers {
+                if column_buffer.transparent_index_count > 0 {
+                    render_pass.set_vertex_buffer(0, column_buffer.transparent_vertex_buffer.slice(..));
+                    render_pass.set_index_buffer(
+                        column_buffer.transparent_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint32
+                    );
+                    render_pass.draw_indexed(0..column_buffer.transparent_index_count, 0, 0..1);
+                }
+            }
+
+            /*if let Some(world_mesh_buffers) = &self.world_mesh_buffers {
                 if world_mesh_buffers.opaque_index_count > 0 {
                     render_pass.set_vertex_buffer(0, world_mesh_buffers.opaque_vertex_buffer.slice(..));
                     render_pass.set_index_buffer(
@@ -510,7 +548,7 @@ impl RenderState {
                     );
                     render_pass.draw_indexed(0..world_mesh_buffers.transparent_index_count, 0, 0..1);
                 }
-            }
+            }*/
 
             //render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
             ////render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
@@ -555,13 +593,89 @@ impl RenderState {
             if debug_enabled {
                 debug_gui(ctx, ui_state);
             }
-            hotbar_ui(ctx,atlas_tex,ui_state);
+            hotbar_ui(ctx, atlas_tex, ui_state);
         });
     }
 
     fn end_frame(&mut self, encoder: wgpu::CommandEncoder, output: SurfaceTexture) {
         self.queue.submit(std::iter::once(encoder.finish()));
         output.present();
+    }
+
+    pub fn upload_column_meshes(&mut self, mesh_result: ColumnMeshResult) {
+        let mut opaque_vertices = Vec::new();
+        let mut opaque_indices = Vec::new();
+        let mut opaque_vertex_offset = 0u32;
+
+        let mut transparent_vertices = Vec::new();
+        let mut transparent_indices = Vec::new();
+        let mut transparent_offset = 0u32;
+
+        for (y, mesh) in mesh_result.meshs {
+            opaque_vertices.extend_from_slice(&mesh.opaque_vertices);
+
+            // Append indices with offset
+            for &i in &mesh.opaque_indices {
+                opaque_indices.push(i + opaque_vertex_offset);
+            }
+
+            // Move offset to next position
+            opaque_vertex_offset += mesh.opaque_vertices.len() as u32;
+
+            transparent_vertices.extend_from_slice(&mesh.transparent_vertices);
+
+            for &i in &mesh.transparent_indices {
+                transparent_indices.push(i + transparent_offset);
+            }
+
+            transparent_offset += mesh.transparent_vertices.len() as u32;
+
+            self.chunk_meshes.insert((mesh_result.column_pos.x, y, mesh_result.column_pos.y), mesh);
+        }
+
+        let opaque_vertex_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Opaque Vertex Buffer"),
+                contents: bytemuck::cast_slice(&opaque_vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        );
+
+        let opaque_index_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Opaque Index Buffer"),
+                contents: bytemuck::cast_slice(&opaque_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            })
+        );
+
+        let transparent_vertex_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Transparent Vertex Buffer"),
+                contents: bytemuck::cast_slice(&transparent_vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        );
+
+        let transparent_index_buffer = self.device.create_buffer_init(
+            &(wgpu::util::BufferInitDescriptor {
+                label: Some("Transparent Index Buffer"),
+                contents: bytemuck::cast_slice(&transparent_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            })
+        );
+
+        // Store
+        self.column_buffers.insert((mesh_result.column_pos.x, mesh_result.column_pos.y), ChunkColumnMeshBuffer {
+            opaque_vertex_buffer,
+            opaque_index_buffer,
+            opaque_index_count: opaque_indices.len() as u32,
+            opaque_vertex_count: opaque_vertices.len() as u32,
+            transparent_vertex_buffer,
+            transparent_index_buffer,
+            transparent_index_count: transparent_indices.len() as u32,
+            transparent_vertex_count: transparent_vertices.len() as u32,
+        });
     }
 
     pub fn upload_chunk_mesh(&mut self, pos: (i32, i32, i32), mesh: MeshData) {
@@ -616,13 +730,13 @@ impl RenderState {
         self.chunk_meshes.insert(pos, chunk_mesh);*/
     }
 
-    pub fn unload_chunk_mesh(&mut self, pos: (i32, i32, i32)) {
+    /*pub fn unload_chunk_mesh(&mut self, pos: (i32, i32, i32)) {
         self.chunk_meshes.remove(&pos);
 
         //self.update_world_mesh_buffer();
-    }
+    }*/
 
-    pub fn update_world_mesh_buffer(&mut self) {
+    /*pub fn update_world_mesh_buffer(&mut self) {
         let mut opaque_vertices = Vec::new();
         let mut opaque_indices = Vec::new();
 
@@ -784,19 +898,21 @@ impl RenderState {
         };*/
 
         */
-    }
+    }*/
 
     pub fn get_meshed_chunks_count(&self) -> usize {
         self.chunk_meshes.len()
     }
     pub fn get_vertex_count(&self) -> usize {
-        if let Some(world_mesh_buffer) = &self.world_mesh_buffers {
+        let x: u32 = self.column_buffers.iter().map(|b| b.1.opaque_index_count + b.1.transparent_index_count).sum();
+        return x as usize;
+        /*if let Some(world_mesh_buffer) = &self.world_mesh_buffers {
             return (world_mesh_buffer.opaque_vertex_count + world_mesh_buffer.transparent_vertex_count)
                 .try_into()
                 .unwrap();
         } else {
             return 0;
-        }
+        }*/
     }
 }
 
@@ -872,10 +988,10 @@ impl Vertex {
 }
 
 pub struct MeshData {
-    pub opaque_vertices: Vec<Vertex>,
+    opaque_vertices: Vec<Vertex>,
     pub opaque_indices: Vec<u32>,
 
-    pub transparent_vertices: Vec<Vertex>,
+    transparent_vertices: Vec<Vertex>,
     pub transparent_indices: Vec<u32>,
 }
 
