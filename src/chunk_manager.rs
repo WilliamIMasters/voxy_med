@@ -1,10 +1,10 @@
-use std::{ collections::HashMap, iter::Map, sync::Arc };
+use std::{ collections::HashMap, sync::Arc };
 
 use glam::{ IVec2, IVec3, Vec3 };
 
-use crate::{ block::Block, chunk::{ Chunk, ChunkData }, render::MeshData, world_generator::WorldGenerator };
+use crate::{ block::Block, chunk::{ Chunk, ChunkData }, world_generator::WorldGenerator };
 
-const CHUNK_BUILD_LIMIT: usize = 16;
+//const CHUNK_BUILD_LIMIT: usize = 16;
 pub struct ChunkManager {
     chunk_columns: HashMap<(i32, i32), ChunkColumn>,
     dirty_chunk_columns: Vec<(i32, i32)>,
@@ -204,10 +204,10 @@ impl ChunkColumn {
 
 #[derive(PartialEq)]
 pub enum ChunkStatus {
-    Loaded,
     Meshed,
 }
 
+#[allow(dead_code)]
 pub struct LocalBlockPos {
     pub chunk_x: i32,
     pub chunk_y: i32,

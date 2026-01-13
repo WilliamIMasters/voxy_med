@@ -31,12 +31,12 @@ impl<T: Component> Storage<T> {
         self.data.borrow_mut()[idx] = Some(value);
     }
 
-    fn get(&self, entity: Entity) -> Option<Ref<T>> {
+    fn get(&'_ self, entity: Entity) -> Option<Ref<'_, T>> {
         let idx = entity.0 as usize;
         Ref::filter_map(self.data.borrow(), |data| data.get(idx).and_then(|o| o.as_ref())).ok()
     }
 
-    fn get_mut(&self, entity: Entity) -> Option<RefMut<T>> {
+    fn get_mut(&'_ self, entity: Entity) -> Option<RefMut<'_, T>> {
         let idx = entity.0 as usize;
         RefMut::filter_map(self.data.borrow_mut(), |data| data.get_mut(idx).and_then(|o| o.as_mut())).ok()
     }
@@ -76,7 +76,7 @@ impl<T: Component> AnyComponentStorage for Storage<T> {
 /// ComponentStore: holds all storages
 /// -----------------------------------
 pub struct ComponentStore {
-    pub map: HashMap<TypeId, Box<dyn AnyComponentStorage>>,
+    map: HashMap<TypeId, Box<dyn AnyComponentStorage>>,
 }
 
 impl ComponentStore {
@@ -110,11 +110,11 @@ impl ComponentStore {
         storage.set(entity, component);
     }
 
-    pub fn get_component<T: Component>(&self, entity: Entity) -> Option<Ref<T>> {
+    pub fn get_component<T: Component>(&'_ self, entity: Entity) -> Option<Ref<'_, T>> {
         self.storage::<T>()?.get(entity)
     }
 
-    pub fn get_component_mut<T: Component>(&self, entity: Entity) -> Option<RefMut<T>> {
+    pub fn get_component_mut<T: Component>(&'_ self, entity: Entity) -> Option<RefMut<'_, T>> {
         self.storage::<T>()?.get_mut(entity)
     }
 

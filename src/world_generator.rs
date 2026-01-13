@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use glam::{ IVec2, IVec3 };
 use noise::{ NoiseFn, Perlin };
-use crate::{ block::Block, chunk::{Chunk, ChunkData}, chunk_manager::ChunkManager };
+use crate::{ block::Block, chunk::{Chunk, ChunkData} };
 
 #[derive(Clone)]
 pub struct WorldGenProperties {

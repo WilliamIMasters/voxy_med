@@ -7,6 +7,7 @@ use crate::{
     chunk_manager::{ ChunkWithNeighbours, NeighbourChunks },
 };
 
+#[allow(dead_code)]
 pub struct Chunk {
     pos: (i32, i32, i32),
     pub data: Arc<ChunkData>,
@@ -569,7 +570,7 @@ impl From<usize> for Side {
 }
 
 impl QuadGroups {
-    pub fn iter(&self) -> impl Iterator<Item = Face> {
+    pub fn iter(&'_ self) -> impl Iterator<Item = Face<'_>> {
         self.groups
             .iter()
             .enumerate()
@@ -581,7 +582,7 @@ impl QuadGroups {
             })
     }
 
-    pub fn iter_with_ao(&self, chunk: &ChunkWithNeighbours) -> impl Iterator<Item = Face> {
+    pub fn iter_with_ao(&'_ self, chunk: &ChunkWithNeighbours) -> impl Iterator<Item = Face<'_>> {
         self.iter().map(|face| {
             let aos = face_aos(&face, chunk);
             //face.aos = aos;

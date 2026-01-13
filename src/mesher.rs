@@ -25,11 +25,7 @@ pub fn column_mesh_worker(job_rx: Receiver<ColumnMeshJob>, result_tx: Sender<Col
         let mut meshes: HashMap<i32, MeshData> = [].into();
 
         for (y, chunk) in &job.column_data.chunks {
-            let tst = job.neighbours.pos_x
-                .as_ref()
-                .and_then(|col| col.chunks.get(&y))
-                .cloned();
-
+            
             let chunk_neighbours = NeighbourChunks {
                 pos_x: job.neighbours.pos_x
                     .as_ref()

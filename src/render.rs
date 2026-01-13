@@ -1,19 +1,18 @@
 use std::{ collections::HashMap, sync::Arc };
 
 use egui_wgpu::ScreenDescriptor;
-use wgpu::{ Color, SurfaceTarget, SurfaceTexture, TextureView, util::DeviceExt };
+use wgpu::{ Color, SurfaceTexture, util::DeviceExt };
 use winit::window::Window;
 
 use crate::{
     camera::{ CameraUniform, FpsCamera, Projection },
     chunk::QuadGroups,
     chunk_manager::ChunkWithNeighbours,
-    debug_data::{ DebugData, DebugOptions },
+    debug_data::{ DebugData },
     gui::{ EguiRenderer, debug_gui, hotbar_ui },
-    mesher::{ self, ColumnMeshResult },
+    mesher::{ ColumnMeshResult },
     texture,
     ui_state::UiState,
-    world,
 };
 
 pub struct RenderState {
@@ -23,17 +22,12 @@ pub struct RenderState {
     pub config: wgpu::SurfaceConfiguration,
     pub is_surface_configured: bool,
 
-    pub vertex_buffer: wgpu::Buffer,
-    pub index_buffer: wgpu::Buffer,
-
     pub opaque_render_pipeline: wgpu::RenderPipeline,
     pub transparent_render_pipeline: wgpu::RenderPipeline,
     pub debug_pipeline: wgpu::RenderPipeline,
 
-    pub num_indices: u32,
-
     pub diffuse_bind_group: wgpu::BindGroup,
-    pub diffuse_texture: texture::Texture,
+    //pub diffuse_texture: texture::Texture,
 
     pub depth_texture: texture::Texture,
 
@@ -158,22 +152,22 @@ impl RenderState {
                 label: Some("diffuse_bind_group"),
             })
         );
-        let verticies: &[Vertex] = &[];
-        let vertex_buffer = device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Vertex Buffer"),
-                contents: bytemuck::cast_slice(&verticies),
-                usage: wgpu::BufferUsages::VERTEX,
-            })
-        );
-        let indicies: &[u32] = &[];
-        let index_buffer = device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Index Buffer"),
-                contents: bytemuck::cast_slice(&indicies),
-                usage: wgpu::BufferUsages::INDEX,
-            })
-        );
+        // let verticies: &[Vertex] = &[];
+        // let vertex_buffer = device.create_buffer_init(
+        //     &(wgpu::util::BufferInitDescriptor {
+        //         label: Some("Vertex Buffer"),
+        //         contents: bytemuck::cast_slice(&verticies),
+        //         usage: wgpu::BufferUsages::VERTEX,
+        //     })
+        // // );
+        // let indicies: &[u32] = &[];
+        // let index_buffer = device.create_buffer_init(
+        //     &(wgpu::util::BufferInitDescriptor {
+        //         label: Some("Index Buffer"),
+        //         contents: bytemuck::cast_slice(&indicies),
+        //         usage: wgpu::BufferUsages::INDEX,
+        //     })
+        // );
 
         let mut camera_uniform = CameraUniform::new();
         camera_uniform.update_view_proj(&camera, &projection);
@@ -272,7 +266,7 @@ impl RenderState {
                 write_mask: wgpu::ColorWrites::ALL,
             }),
         ];
-        let mut opaque_desc = base_pipeline_descriptor(
+        let opaque_desc = base_pipeline_descriptor(
             "Opaque Pipeline",
             &render_pipeline_layout,
             &shader,
@@ -364,7 +358,7 @@ impl RenderState {
         );*/
 
         //let num_indices = INDICES.len() as u32;
-        let num_indices = 0; // indicies.len() as u32;
+        // let num_indices = 0; // indicies.len() as u32;
 
         let chunk_meshes = [].into();
 
@@ -384,21 +378,13 @@ impl RenderState {
             config,
             is_surface_configured: false,
 
-            vertex_buffer,
-            index_buffer,
-
             depth_texture,
-
-            //instances,
-            //instance_buffer,
             opaque_render_pipeline,
             transparent_render_pipeline,
             debug_pipeline,
 
-            num_indices,
-
             diffuse_bind_group,
-            diffuse_texture,
+            // diffuse_texture,
 
             camera_uniform,
             camera_buffer,
@@ -473,7 +459,7 @@ impl RenderState {
             render_pass.set_bind_group(0, &self.diffuse_bind_group, &[]);
             render_pass.set_bind_group(1, &self.camera_bind_group, &[]);
 
-            for (pos, column_buffer) in &self.column_buffers {
+            for (_pos, column_buffer) in &self.column_buffers {
                 if column_buffer.opaque_index_count > 0 {
                     render_pass.set_vertex_buffer(0, column_buffer.opaque_vertex_buffer.slice(..));
                     render_pass.set_index_buffer(
@@ -490,7 +476,7 @@ impl RenderState {
                 render_pass.set_pipeline(&self.debug_pipeline);
             }
 
-            for (pos, column_buffer) in &self.column_buffers {
+            for (_pos, column_buffer) in &self.column_buffers {
                 if column_buffer.transparent_index_count > 0 {
                     render_pass.set_vertex_buffer(0, column_buffer.transparent_vertex_buffer.slice(..));
                     render_pass.set_index_buffer(
@@ -678,241 +664,12 @@ impl RenderState {
         });
     }
 
-    pub fn upload_chunk_mesh(&mut self, pos: (i32, i32, i32), mesh: MeshData) {
-        self.chunk_meshes.insert(pos, mesh);
-
-        //self.update_world_mesh_buffer();
-
-        /*let opaque_vertex_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Chunk Vertex Buffer"),
-                contents: bytemuck::cast_slice(&mesh.opaque_vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-        );
-
-        let opaque_index_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Chunk Index Buffer"),
-                contents: bytemuck::cast_slice(&mesh.opaque_indices),
-                usage: wgpu::BufferUsages::INDEX,
-            }),
-        );
-
-        let transparent_vertex_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Chunk Vertex Buffer"),
-                contents: bytemuck::cast_slice(&mesh.transparent_vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-        );
-
-        let transparent_index_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Chunk Index Buffer"),
-                contents: bytemuck::cast_slice(&mesh.transparent_indices),
-                usage: wgpu::BufferUsages::INDEX,
-            }),
-        );
-
-        let chunk_mesh = ChunkMesh {
-            opaque_vertex_buffer: opaque_vertex_buffer,
-            opaque_index_buffer: opaque_index_buffer,
-            opaque_index_count: mesh.opaque_indices.len() as u32,
-            opaque_vertex_count: mesh.opaque_vertices.len() as u32,
-
-            transparent_vertex_buffer: transparent_vertex_buffer,
-            transparent_index_buffer: transparent_index_buffer,
-            transparent_index_count: mesh.transparent_indices.len() as u32,
-            transparent_vertex_count: mesh.transparent_vertices.len() as u32,
-        };
-
-        self.chunk_meshes.insert(pos, chunk_mesh);*/
-    }
-
-    /*pub fn unload_chunk_mesh(&mut self, pos: (i32, i32, i32)) {
-        self.chunk_meshes.remove(&pos);
-
-        //self.update_world_mesh_buffer();
-    }*/
-
-    /*pub fn update_world_mesh_buffer(&mut self) {
-        let mut opaque_vertices = Vec::new();
-        let mut opaque_indices = Vec::new();
-
-        let mut opaque_vertex_offset = 0u32;
-
-        for mesh in self.chunk_meshes.values() {
-            // Append vertices
-            opaque_vertices.extend_from_slice(&mesh.opaque_vertices);
-
-            // Append indices with offset
-            for &i in &mesh.opaque_indices {
-                opaque_indices.push(i + opaque_vertex_offset);
-            }
-
-            // Move offset to next position
-            opaque_vertex_offset += mesh.opaque_vertices.len() as u32;
-        }
-
-        // SAME LOGIC FOR TRANSPARENT BUFFERS
-        let mut transparent_vertices = Vec::new();
-        let mut transparent_indices = Vec::new();
-        let mut transparent_offset = 0u32;
-
-        for mesh in self.chunk_meshes.values() {
-            transparent_vertices.extend_from_slice(&mesh.transparent_vertices);
-
-            for &i in &mesh.transparent_indices {
-                transparent_indices.push(i + transparent_offset);
-            }
-
-            transparent_offset += mesh.transparent_vertices.len() as u32;
-        }
-
-        // Now create buffers safely:
-        let opaque_vertex_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Opaque Vertex Buffer"),
-                contents: bytemuck::cast_slice(&opaque_vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            })
-        );
-
-        let opaque_index_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Opaque Index Buffer"),
-                contents: bytemuck::cast_slice(&opaque_indices),
-                usage: wgpu::BufferUsages::INDEX,
-            })
-        );
-
-        let transparent_vertex_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Transparent Vertex Buffer"),
-                contents: bytemuck::cast_slice(&transparent_vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            })
-        );
-
-        let transparent_index_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Transparent Index Buffer"),
-                contents: bytemuck::cast_slice(&transparent_indices),
-                usage: wgpu::BufferUsages::INDEX,
-            })
-        );
-
-        // Store
-        self.world_mesh_buffers = Some(WorldMeshBuffers {
-            opaque_vertex_buffer,
-            opaque_index_buffer,
-            opaque_index_count: opaque_indices.len() as u32,
-            opaque_vertex_count: opaque_vertices.len() as u32,
-            transparent_vertex_buffer,
-            transparent_index_buffer,
-            transparent_index_count: transparent_indices.len() as u32,
-            transparent_vertex_count: transparent_vertices.len() as u32,
-        });
-
-        /*
-        let opaque_vertexs = self
-            .chunk_meshes
-            .values()
-            .flat_map(|m| m.opaque_vertices.clone())
-            .collect::<Vec<_>>();
-        let opaque_indicies = self
-            .chunk_meshes
-            .values()
-            .flat_map(|m| m.opaque_indices.clone())
-            .collect::<Vec<_>>();
-
-        let transparent_vertexs = self
-            .chunk_meshes
-            .values()
-            .flat_map(|m| m.transparent_vertices.clone())
-            .collect::<Vec<_>>();
-        let transparent_indicies = self
-            .chunk_meshes
-            .values()
-            .flat_map(|m| m.transparent_indices.clone())
-            .collect::<Vec<_>>();
-
-        let opaque_vertex_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Chunk Vertex Buffer"),
-                contents: bytemuck::cast_slice(&opaque_vertexs),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-        );
-
-        let opaque_index_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Chunk Index Buffer"),
-                contents: bytemuck::cast_slice(&opaque_indicies),
-                usage: wgpu::BufferUsages::INDEX,
-            }),
-        );
-
-        let transparent_vertex_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Chunk Vertex Buffer"),
-                contents: bytemuck::cast_slice(&transparent_vertexs),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-        );
-
-        let transparent_index_buffer = self.device.create_buffer_init(
-            &(wgpu::util::BufferInitDescriptor {
-                label: Some("Chunk Index Buffer"),
-                contents: bytemuck::cast_slice(&transparent_indicies),
-                usage: wgpu::BufferUsages::INDEX,
-            }),
-        );
-
-        let world_buffer = WorldMeshBuffers {
-            opaque_vertex_buffer: opaque_vertex_buffer,
-            opaque_index_buffer: opaque_index_buffer,
-            opaque_index_count: opaque_indicies.len() as u32,
-            opaque_vertex_count: opaque_vertexs.len() as u32,
-
-            transparent_vertex_buffer: transparent_vertex_buffer,
-            transparent_index_buffer: transparent_index_buffer,
-            transparent_index_count: transparent_indicies.len() as u32,
-            transparent_vertex_count: transparent_vertexs.len() as u32,
-        };
-
-        self.world_mesh_buffers = Some(world_buffer);
-
-        //self.chunk_meshes.insert(pos, chunk_mesh);
-        /*self.world_mesh_buffers = WorldMeshBuffers {
-            opaque_vertex_buffer,
-            opaque_index_buffer,
-            opaque_index_count: mesh.opaque_indices.len() as u32,
-            opaque_vertex_count: mesh.opaque_vertices.len() as u32,
-
-            transparent_vertex_buffer,
-            transparent_index_buffer,
-            transparent_index_count: mesh.transparent_indices.len() as u32,
-            transparent_vertex_count: mesh.transparent_vertices.len() as u32,
-        };*/
-
-        */
-    }*/
-
     pub fn get_meshed_chunks_count(&self) -> usize {
         self.chunk_meshes.len()
     }
     pub fn get_vertex_count(&self) -> usize {
         let x: u32 = self.column_buffers.iter().map(|b| b.1.opaque_index_count + b.1.transparent_index_count).sum();
         return x as usize;
-        /*if let Some(world_mesh_buffer) = &self.world_mesh_buffers {
-            return (world_mesh_buffer.opaque_vertex_count + world_mesh_buffer.transparent_vertex_count)
-                .try_into()
-                .unwrap();
-        } else {
-            return 0;
-        }*/
     }
 }
 
@@ -924,6 +681,7 @@ fn base_pipeline_descriptor<'a>(
     vertex_buffers: &'a [wgpu::VertexBufferLayout<'a>],
     targets: &'a [Option<wgpu::ColorTargetState>]
 ) -> wgpu::RenderPipelineDescriptor<'a> {
+    let _ = format;
     wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -1065,31 +823,8 @@ impl MeshData {
         }
     }
 }
-
+#[allow(dead_code)]
 pub struct ChunkColumnMeshBuffer {
-    pub opaque_vertex_buffer: wgpu::Buffer,
-    pub opaque_index_buffer: wgpu::Buffer,
-    pub opaque_index_count: u32,
-    pub opaque_vertex_count: u32,
-
-    pub transparent_vertex_buffer: wgpu::Buffer,
-    pub transparent_index_buffer: wgpu::Buffer,
-    pub transparent_index_count: u32,
-    pub transparent_vertex_count: u32,
-}
-
-pub struct WorldMeshBuffers {
-    pub opaque_vertex_buffer: wgpu::Buffer,
-    pub opaque_index_buffer: wgpu::Buffer,
-    pub opaque_index_count: u32,
-    pub opaque_vertex_count: u32,
-
-    pub transparent_vertex_buffer: wgpu::Buffer,
-    pub transparent_index_buffer: wgpu::Buffer,
-    pub transparent_index_count: u32,
-    pub transparent_vertex_count: u32,
-}
-pub struct ChunkMesh {
     pub opaque_vertex_buffer: wgpu::Buffer,
     pub opaque_index_buffer: wgpu::Buffer,
     pub opaque_index_count: u32,

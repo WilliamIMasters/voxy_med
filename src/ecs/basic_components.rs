@@ -1,11 +1,12 @@
 use glam::{Vec2, Vec3};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug)]#[allow(dead_code)]
 pub struct Transform {
     pub position: Vec3,
     pub rotation: Vec2, // pitch, yaw
     pub scale: f32,
 }
+#[allow(dead_code)]
 impl Transform {
     pub fn new(x: f32, y: f32, z: f32) -> Self {
         Self {

@@ -1,4 +1,4 @@
-use std::{any::TypeId, cell::{Ref, RefMut}, collections::HashMap};
+use std::{cell::{Ref, RefMut}};
 
 use crate::ecs::{component::Component, entity::{Entity, EntityManager}, resource::ResourceMap, storage::ComponentStore};
 
@@ -18,7 +18,7 @@ pub struct Ecs {
     pub components: ComponentStore,
     pub resources: ResourceMap,
 }
-
+#[allow(dead_code)]
 impl Ecs {
     pub fn new() -> Self {
         Self {
@@ -28,10 +28,6 @@ impl Ecs {
         }
     }
 
-    // ---- Entities ----
-    pub fn create_entity(&mut self) -> Entity {
-        self.entities.spawn()
-    }
     pub fn spawn(&mut self) -> Entity {
         self.entities.spawn()
     }
@@ -41,11 +37,11 @@ impl Ecs {
         self.components.add_component::<T>(entity, component);
     }
 
-    pub fn get_component<T: Component>(&self, entity: Entity) -> Option<Ref<T>> {
+    pub fn get_component<T: Component>(&'_ self, entity: Entity) -> Option<Ref<'_, T>> {
         self.components.get_component::<T>(entity)
     }
 
-    pub fn get_component_mut<T: Component>(&mut self, entity: Entity) -> Option<RefMut<T>> {
+    pub fn get_component_mut<T: Component>(&'_ mut self, entity: Entity) -> Option<RefMut<'_, T>> {
         self.components.get_component_mut::<T>(entity)
     }
 

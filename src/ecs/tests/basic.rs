@@ -1,9 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-    use winit::{keyboard::KeyCode, event::MouseButton};
-
-    use crate::ecs::{Ecs, component::Component, entity::Entity};
+    use crate::ecs::{Ecs, entity::Entity};
 
     #[test]
     fn create_entities() {
@@ -104,7 +101,7 @@ mod tests {
         struct Marker;
 
         let mut ecs = Ecs::new();
-        let a = ecs.spawn();
+        let _a = ecs.spawn();
         let _b = ecs.spawn();
         let c = ecs.spawn();
 
@@ -189,9 +186,25 @@ mod tests {
         ecs.add_component(e, B(20));
 
         let a = ecs.get_component::<A>(e).unwrap().0;
-        let mut b = ecs.get_component_mut::<B>(e).unwrap();
+        let b = ecs.get_component_mut::<B>(e).unwrap();
 
         assert_eq!(a, 10);
         assert_eq!(b.0, 20);
+    }
+
+    #[test]
+    fn despawn_entity() {
+        #[derive(Debug, PartialEq, Clone)]
+        struct TestComp(i32);
+
+        let mut ecs = Ecs::new();
+        let e = ecs.spawn();
+
+        ecs.add_component(e, TestComp(100));
+
+        assert!(ecs.entities.is_alive(e));
+        ecs.entities.despawn(e);
+        assert!(!ecs.entities.is_alive(e));
+        //assert!(ecs.get_component::<TestComp>(e).is_none());
     }
 }

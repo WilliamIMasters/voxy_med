@@ -327,7 +327,7 @@ impl ApplicationHandler<State> for App {
                 event: KeyEvent { physical_key: PhysicalKey::Code(code), state: key_state, .. },
                 ..
             } => state.handle_key(event_loop, code, key_state.is_pressed()),
-            WindowEvent::MouseInput { device_id, state: mouse_state, button } =>
+            WindowEvent::MouseInput { device_id: _device_id, state: mouse_state, button } =>
                 state.handle_mouse_key(event_loop, mouse_state, button),
             //WindowEvent::CursorMoved { device_id, position } => state.handle_mouse_moved(position),
             _ => {}
@@ -343,7 +343,7 @@ impl ApplicationHandler<State> for App {
         }
     }
 
-    fn device_event(&mut self, event_loop: &ActiveEventLoop, device_id: DeviceId, event: DeviceEvent) {
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _device_id: DeviceId, event: DeviceEvent) {
         let state = match &mut self.state {
             Some(canvas) => canvas,
             None => {
@@ -370,7 +370,7 @@ pub fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-struct Instance {
+/*struct Instance {
     position: cgmath::Vector3<f32>,
     rotation: cgmath::Quaternion<f32>,
 }
@@ -424,3 +424,4 @@ impl InstanceRaw {
         }
     }
 }
+*/

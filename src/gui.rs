@@ -1,23 +1,14 @@
-use std::fmt::format;
-use std::os::raw;
-
 use egui::epaint::Shadow;
-use egui::load::SizedTexture;
-use egui::{ Color32, Context, CursorIcon, Id, Image, ImageSource, Rect, Sense, Stroke, Visuals, pos2 };
+use egui::{ Color32, Context, CursorIcon, Id, Rect, Sense, Stroke, Visuals, pos2 };
 use egui_wgpu::{ RendererOptions, ScreenDescriptor };
-use egui_wgpu::Renderer;
 
 use egui_winit::State;
 use egui_wgpu::wgpu::{ CommandEncoder, Device, Queue, TextureFormat, TextureView };
 use egui_wgpu::wgpu;
 use egui_winit::winit::event::WindowEvent;
 use egui_winit::winit::window::Window;
-use wgpu::Texture;
 
-use crate::block::{ Block, BlockData };
-use crate::debug_data::{ DebugData, DebugOptions };
 use crate::ui_state::UiState;
-use crate::world::DebugInv;
 
 pub fn hotbar_ui(ctx: &Context, atlas_id: egui::TextureId, ui_state: &UiState) {
     // egui::Window
@@ -34,7 +25,7 @@ pub fn hotbar_ui(ctx: &Context, atlas_id: egui::TextureId, ui_state: &UiState) {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             for i in 0..10 {
-                                let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(40.0), Sense::empty());
+                                let (rect, _resp) = ui.allocate_exact_size(egui::Vec2::splat(40.0), Sense::empty());
 
                                 let bg = Color32::from_black_alpha(80);
                                 ui.painter().rect_filled(rect, 4.0, bg);
@@ -209,7 +200,7 @@ impl EguiRenderer {
     ) {
         // self.state.set_pixels_per_point(window.scale_factor() as f32);
         let raw_input = self.state.take_egui_input(&window);
-        let full_output = self.context.run(raw_input, |ui| {
+        let full_output = self.context.run(raw_input, |_ui| {
             run_ui(&self.context);
         });
 

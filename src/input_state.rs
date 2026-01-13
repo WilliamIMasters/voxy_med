@@ -10,7 +10,7 @@ pub struct InputState {
     pub mouse_delta: (f64, f64),
     pub mouse_scroll: f32,
 }
-
+#[allow(dead_code)]
 impl InputState {
     pub fn new() -> Self {
         Self {
