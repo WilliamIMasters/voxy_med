@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use glam::{ IVec2, IVec3 };
 use noise::{ NoiseFn, Perlin };
-use crate::{ block::Block, chunk::{Chunk, ChunkData} };
+use crate::{ block::Block, chunk::{ Chunk, ChunkData }, chunk_manager::{ ChunkColumn, ChunkStatus } };
 
 #[derive(Clone)]
 pub struct WorldGenProperties {
@@ -42,6 +42,9 @@ impl WorldGenProperties {
         self.heightmap_cache.get(&chunk_pos).unwrap()
     }
 }
+fn hm_index(x: usize, z: usize) -> usize {
+    x * Chunk::CHUNK_WIDTH + z
+}
 
 pub struct WorldGenerator {
     generator: CompositeGenerator,
@@ -52,117 +55,20 @@ impl WorldGenerator {
         let properties = WorldGenProperties::new(seed);
 
         let generator = CompositeGenerator::new(properties)
-            .add(TerrainGenerator::new())
-            .add(WaterGenerator::new())
-            .add(TopGrassGenerator::new());
+        .add(TerrainGenerator::new())
+        .add(WaterGenerator::new())
+        .add(TopGrassGenerator::new());
 
         Self {
             generator,
         }
     }
 
-    pub fn generate_chunk_data(&mut self, chunk_pos: (i32, i32, i32)) -> ChunkData {
-        let pos = IVec3::new(chunk_pos.0, chunk_pos.1, chunk_pos.2);
-        self.generator.generate_chunk( pos)
+    pub fn generate_column_data(&mut self, pos: IVec2) -> HashMap<i32, ChunkData> {
+        self.generator.generate_column(pos).chunks
     }
 }
 
-/*impl WorldGenerator {
-    pub fn new(seed: u32) -> Self {
-        Self {
-            seed,
-            terrain_noise: Perlin::new(seed),
-            tree_noise: Perlin::new(seed + 1),
-        }
-    }
-
-    pub fn generate_chunk(&self, chunk_pos: (i32, i32, i32), chunk: &mut Chunk) {
-        let chunk_size = Chunk::CHUNK_WIDTH;
-        let world_x = chunk_pos.0 * (chunk_size as i32);
-        let world_y = chunk_pos.1 * (chunk_size as i32);
-        let world_z = chunk_pos.2 * (chunk_size as i32);
-
-        let sea_level = 0; // Sea level at world Y = 0
-
-        for x in 0..chunk_size {
-            for z in 0..chunk_size {
-                let wx = world_x + (x as i32);
-                let wz = world_z + (z as i32);
-
-                // Generate a heightmap centered around 0
-                // Adjust amplitude (height variation) and base elevation
-                let height = (self.terrain_noise.get([(wx as f64) * 0.02, (wz as f64) * 0.02]) * 15.0) as i32;
-
-                //let tree_value = self.tree_noise.get([(wx as f64) * 0.1, (wz as f64) * 0.1]); // lower frequency = spaced trees
-
-                //let should_spawn_tree = tree_value > 0.6 && height > 1;
-
-                for y in 0..chunk_size {
-                    let wy = world_y + (y as i32);
-                    let i = Chunk::linearize(x, y, z);
-
-                    /*if (wy as i32) == height && should_spawn_tree {
-                        self.place_tree(chunk_pos, chunk, x, y + 1, z);
-                    }*/
-
-                    if (wy as i32) == height {
-                        // Surface
-                        if wy < 0 {
-                            chunk.data.blocks[i] = Block::dirt();
-                        } else {
-                            chunk.data.blocks[i] = Block::grass();
-                        }
-                    } else if (wy as i32) < height {
-                        // Underground
-                        chunk.data.blocks[i] = Block::stone();
-                    } else if wy <= sea_level {
-                        // Below sea level and not filled — water
-                        chunk.data.blocks[i] = Block::water();
-                    } else {
-                        // Above ground/sea
-                        chunk.data.blocks[i] = Block::Empty;
-                    }
-                }
-            }
-        }
-    }
-
-    fn place_tree(&self, chunk_pos: (i32, i32, i32), chunk: &mut Chunk, x: usize, y: usize, z: usize) {
-        //let i = Chunk::linearize(x, y, z1);
-        let trunk_height = 1; // + (fastrand::i32(..2)); // randomize height a bit
-        println!("Placing tree");
-        for dy in 0..trunk_height {
-            let i = Chunk::linearize(x, y + dy, z);
-
-            chunk.data.blocks[i] = Block::birch_log();
-        }
-
-        /*let leaf_start = y + trunk_height - 2;
-        for lx: in -2..=2 {
-            for lz in -2..=2 {
-                for ly in 0..3 {
-                    let wx = x + lx;
-                    let wy = leaf_start + ly;
-                    let wz = z + lz;
-                    let dist = lx.abs() + lz.abs() + ly.abs();
-
-                    let i = Chunk::linearize(x, dy, z);
-                    
-                    if dist < 4 {
-                        chunk.data.blocks[i] = Block::birch_leaves();
-                    }
-                }
-            }
-        }*/
-    }
-}*/
-
-pub trait WorldGenStep {
-    fn apply(&self, chunk: &mut ChunkData, chunk_pos: IVec3, props: &mut WorldGenProperties);
-    fn get_name(&self) -> &'static str {
-        return std::any::type_name::<Self>();
-    }
-}
 pub struct CompositeGenerator {
     pub steps: Vec<Box<dyn WorldGenStep>>,
     props: WorldGenProperties,
@@ -178,48 +84,103 @@ impl CompositeGenerator {
         self
     }
 
-    pub fn generate_chunk(&mut self, chunk_pos: IVec3) -> ChunkData {
-        let mut chunk_data = ChunkData::default();
+    pub fn generate_column(&mut self, column_pos: IVec2) -> ColumnChunkData {
+        let mut column_data = ColumnChunkData::new();
+
         for step in &self.steps {
-            step.apply(&mut chunk_data, chunk_pos, &mut self.props);
+            step.apply(&mut column_data, column_pos, &mut self.props);
         }
-        chunk_data
+        column_data
+    }
+}
+
+pub trait WorldGenStep {
+    fn apply(&self, column: &mut ColumnChunkData, chunk_pos: IVec2, props: &mut WorldGenProperties);
+    fn get_name(&self) -> &'static str {
+        return std::any::type_name::<Self>();
+    }
+}
+
+pub struct ColumnChunkData {
+    chunks: HashMap<i32, ChunkData>,
+}
+
+impl ColumnChunkData {
+    pub const MIN_Y: i32 = -8;
+    pub const MAX_Y: i32 = 8;
+
+    fn new() -> Self {
+        let mut chunks = HashMap::new();
+
+        for y in Self::MIN_Y..=Self::MAX_Y {
+            chunks.insert(y, ChunkData::default());
+        }
+
+        Self { chunks }
+    }
+
+    #[inline]
+    pub fn chunk_size() -> i32 {
+        Chunk::CHUNK_WIDTH as i32
+    }
+
+    #[inline]
+    pub fn world_xz(column_pos: IVec2, local_x: usize, local_z: usize) -> (i32, i32) {
+        let cs = Self::chunk_size();
+        let wx = column_pos.x * cs + (local_x as i32);
+        let wz = column_pos.y * cs + (local_z as i32);
+        (wx, wz)
+    }
+
+    #[inline]
+    pub fn world_y(chunk_y: i32, local_y: usize) -> i32 {
+        let cs = Self::chunk_size();
+        chunk_y * cs + (local_y as i32)
+    }
+
+    #[inline]
+    pub fn chunk_mut(&mut self, chunk_y: i32) -> Option<&mut ChunkData> {
+        self.chunks.get_mut(&chunk_y)
+    }
+
+    #[inline]
+    pub fn chunk(&self, chunk_y: i32) -> Option<&ChunkData> {
+        self.chunks.get(&chunk_y)
     }
 }
 
 pub struct TerrainGenerator;
 impl TerrainGenerator {
-    pub fn new() -> Self {
-        Self
-    }
+    pub fn new() -> Self { Self }
 }
 impl WorldGenStep for TerrainGenerator {
-    fn apply(&self, chunk: &mut ChunkData, chunk_pos: IVec3, props: &mut WorldGenProperties) {
-        let chunk_size = Chunk::CHUNK_WIDTH;
-        let world_y = chunk_pos.y * (chunk_size as i32);
+    fn apply(
+        &self,
+        column: &mut ColumnChunkData,
+        column_pos: IVec2,
+        props: &mut WorldGenProperties,
+    ) {
+        let cs = Chunk::CHUNK_WIDTH;
+        let heightmap = props.get_heightmap(column_pos);
 
-        let heightmap = props.get_heightmap(IVec2 { x: chunk_pos.x, y: chunk_pos.z });
+        for x in 0..cs {
+            for z in 0..cs {
+                let height = heightmap[hm_index(x, z)];
 
-        for x in 0..chunk_size {
-            for z in 0..chunk_size {
+                for chunk_y in ColumnChunkData::MIN_Y..=ColumnChunkData::MAX_Y {
+                    let chunk = column.chunks.get_mut(&chunk_y).unwrap();
 
-                // Generate a heightmap centered around 0
-                // Adjust amplitude (height variation) and base elevation
-                //let height = (props.terrain_noise.get([(wx as f64) * 0.02, (wz as f64) * 0.02]) * 15.0) as i32;
-                let height = heightmap[x * chunk_size + z];
+                    for ly in 0..cs {
+                        let wy = chunk_y * cs as i32 + ly as i32;
+                        let i = Chunk::linearize(x, ly, z);
 
-                for y in 0..chunk_size {
-                    let wy = world_y + (y as i32);
-                    let i = Chunk::linearize(x, y, z);
-
-                    if wy == height {
-                        chunk.blocks[i] = Block::dirt();
-                    } else if wy < height {
-                        // Underground
-                        chunk.blocks[i] = Block::stone();
-                    } else {
-                        // Above ground/sea
-                        chunk.blocks[i] = Block::Empty;
+                        if wy == height {
+                            chunk.blocks[i] = Block::dirt();
+                        } else if wy < height {
+                            chunk.blocks[i] = Block::stone();
+                        } else {
+                            chunk.blocks[i] = Block::Empty;
+                        }
                     }
                 }
             }
@@ -229,23 +190,29 @@ impl WorldGenStep for TerrainGenerator {
 
 pub struct WaterGenerator;
 impl WaterGenerator {
-    pub fn new() -> Self {
-        Self
-    }
+    pub fn new() -> Self { Self }
 }
 impl WorldGenStep for WaterGenerator {
-    fn apply(&self, chunk: &mut ChunkData, chunk_pos: IVec3, props: &mut WorldGenProperties) {
-        let chunk_size = Chunk::CHUNK_WIDTH;
-        let world_y = chunk_pos.y * (chunk_size as i32);
+    fn apply(
+        &self,
+        column: &mut ColumnChunkData,
+        _column_pos: IVec2,
+        props: &mut WorldGenProperties,
+    ) {
+        let cs = Chunk::CHUNK_WIDTH;
 
-        for x in 0..chunk_size {
-            for z in 0..chunk_size {
-                for y in 0..chunk_size {
-                    let wy = world_y + (y as i32);
-                    let i = Chunk::linearize(x, y, z);
+        for chunk_y in ColumnChunkData::MIN_Y..=ColumnChunkData::MAX_Y {
+            let chunk = column.chunks.get_mut(&chunk_y).unwrap();
 
-                    if wy <= props.sea_level && chunk.blocks[i] == Block::Empty {
-                        chunk.blocks[i] = Block::water();
+            for x in 0..cs {
+                for z in 0..cs {
+                    for ly in 0..cs {
+                        let wy = chunk_y * cs as i32 + ly as i32;
+                        let i = Chunk::linearize(x, ly, z);
+
+                        if wy <= props.sea_level && chunk.blocks[i] == Block::Empty {
+                            chunk.blocks[i] = Block::water(); // or Block::glass() for now
+                        }
                     }
                 }
             }
@@ -255,38 +222,41 @@ impl WorldGenStep for WaterGenerator {
 
 pub struct TopGrassGenerator;
 impl TopGrassGenerator {
-    pub fn new() -> Self {
-        Self
-    }
+    pub fn new() -> Self { Self }
 }
 impl WorldGenStep for TopGrassGenerator {
-    fn apply(&self, chunk: &mut ChunkData, chunk_pos: IVec3, props: &mut WorldGenProperties) {
-        let chunk_size = Chunk::CHUNK_WIDTH;
-        let world_y = chunk_pos.y * (chunk_size as i32);
-
+    fn apply(
+        &self,
+        column: &mut ColumnChunkData,
+        column_pos: IVec2,
+        props: &mut WorldGenProperties,
+    ) {
+        let cs = Chunk::CHUNK_WIDTH as i32;
         let sea_level = props.sea_level;
-        let heightmap = props.get_heightmap(IVec2 { x: chunk_pos.x, y: chunk_pos.z });
+        let heightmap = props.get_heightmap(column_pos);
 
-        for x in 0..chunk_size {
-            for z in 0..chunk_size {
+        for x in 0..Chunk::CHUNK_WIDTH {
+            for z in 0..Chunk::CHUNK_WIDTH {
+                let height = heightmap[hm_index(x, z)];
 
-                // Generate a heightmap centered around 0
-                // Adjust amplitude (height variation) and base elevation
-                let height = heightmap[x * chunk_size + z];
+                // only grass above sea level (your previous rule)
+                if height < sea_level {
+                    continue;
+                }
 
-                let local_y = height - world_y;
+                let chunk_y = height.div_euclid(cs);
+                let ly = height.rem_euclid(cs) as usize;
 
-                if local_y >= 0 && local_y < (Chunk::CHUNK_HEIGHT as i32) {
-                    let ly = local_y as usize;
+                let Some(chunk) = column.chunks.get_mut(&chunk_y) else {
+                    continue; // height outside this column range
+                };
 
-                    let i = Chunk::linearize(x, ly, z);
-                    // Only convert dirt→grass
-                    //let block_above = chunk_manager.get_block_global(wx,height+1, wz);
-                    if chunk.blocks[i] == Block::dirt() && height >= sea_level {
-                        chunk.blocks[i] = Block::grass();
-                    }
+                let i = Chunk::linearize(x, ly, z);
+                if chunk.blocks[i] == Block::dirt() {
+                    chunk.blocks[i] = Block::grass();
                 }
             }
         }
     }
 }
+

@@ -75,9 +75,17 @@ impl ChunkManager {
             return;
         }
 
-        let mut chunk_column = ChunkColumn::new();
+        let mut chunk_column = ChunkColumn::new(IVec2 { x: pos.0, y: pos.1 });
 
-        let min_y = -8;
+        let column_gen_result = self.world_generator.generate_column_data(IVec2 { x: pos.0, y: pos.1 });
+
+        for (y, chunk_data) in column_gen_result {
+            let mut new_chunk = Chunk::new((pos.0, y, pos.1));
+            new_chunk.data = Arc::new(chunk_data);
+            chunk_column.chunks.insert(y, new_chunk);
+        }
+
+        /*let min_y = -8;
         let max_y = 8;
 
         for y in min_y..=max_y {
@@ -85,7 +93,7 @@ impl ChunkManager {
             let mut new_chunk = Chunk::new(chunk_pos);
             new_chunk.data = Arc::new(self.world_generator.generate_chunk_data(chunk_pos));
             chunk_column.chunks.insert(y, new_chunk);
-        }
+        }*/
 
         self.chunk_columns.insert(pos, chunk_column);
     }
@@ -192,12 +200,13 @@ impl ChunkManager {
 }
 
 pub struct ChunkColumn {
+    pub xz: IVec2,
     chunks: HashMap<i32, Chunk>,
 }
 
 impl ChunkColumn {
-    pub fn new() -> Self {
-        ChunkColumn { chunks: [].into() }
+    pub fn new(xz: IVec2) -> Self {
+        ChunkColumn { xz: xz, chunks: [].into() }
     }
 }
 
