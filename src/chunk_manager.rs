@@ -107,7 +107,6 @@ impl ChunkManager {
     }
 
     pub fn take_dirty_columns(&mut self, quantity: usize) -> Vec<(i32, i32)> {
-
         if self.dirty_chunk_columns.is_empty() {
             return Vec::new();
         }
@@ -127,7 +126,7 @@ impl ChunkManager {
 
         taken
     }
-    
+
     pub fn get_block_global(&self, x: i32, y: i32, z: i32) -> Option<Block> {
         let local_block_pos = LocalBlockPos::from_global(x, y, z);
 
@@ -266,70 +265,69 @@ impl ChunkWithNeighbours {
     }
 
     pub fn get(&self, x: i32, y: i32, z: i32) -> Block {
-        // ✅ If inside this chunk’s bounds
-        /*if (0..Chunk::X as i32).contains(&x)
-            && (0..Chunk::Y as i32).contains(&y)
-            && (0..Chunk::Z as i32).contains(&z)
-        {
-            return self.center.get(x as usize, y as usize, z as usize);
-        }*/
-        if x > 0 && x < (Chunk::X as i32) && y > 0 && y < (Chunk::Y as i32) && z > 0 && z < (Chunk::Z as i32) {
+        let sx = Chunk::X as i32;
+        let sy = Chunk::Y as i32;
+        let sz = Chunk::Z as i32;
+
+        // In-bounds
+        if (0..sx).contains(&x) && (0..sy).contains(&y) && (0..sz).contains(&z) {
             return self.center.get(x as usize, y as usize, z as usize);
         }
-        return Block::Empty;
-        // ✅ Determine which neighbour to use
-        /*let (nx, ny, nz, chunk_opt): (usize, usize, usize, Option<ChunkData>) = if x < 0 {
-            (
-                (x + (Chunk::X as i32)) as usize,
-                y as usize,
-                z as usize,
-                self.neighbours.neg_x,
-            )
-        } else if x >= (Chunk::X as i32) {
-            (
-                (x - (Chunk::X as i32)) as usize,
-                y as usize,
-                z as usize,
-                self.neighbours.pos_x,
-            )
-        } else if y < 0 {
-            (
-                x as usize,
-                (y + (Chunk::Y as i32)) as usize,
-                z as usize,
-                self.neighbours.neg_y,
-            )
-        } else if y >= (Chunk::Y as i32) {
-            (
-                x as usize,
-                (y - (Chunk::Y as i32)) as usize,
-                z as usize,
-                self.neighbours.pos_y,
-            )
-        } else if z < 0 {
-            (
-                x as usize,
-                y as usize,
-                (z + (Chunk::Z as i32)) as usize,
-                self.neighbours.neg_z,
-            )
-        } else if z >= (Chunk::Z as i32) {
-            (
-                x as usize,
-                y as usize,
-                (z - (Chunk::Z as i32)) as usize,
-                self.neighbours.pos_z,
-            )
-        } else {
-            return Block::Empty; // should never happen
-        };
 
-        // ✅ Try to get voxel from neighbour
-        if let Some(neighbour) = chunk_opt {
-            neighbour.get(nx, ny, nz)
-        } else {
-            Block::Empty
-        }*/
+        // How many axes are out-of-bounds?
+        let out_x = x < 0 || x >= sx;
+        let out_y = y < 0 || y >= sy;
+        let out_z = z < 0 || z >= sz;
+
+        let out_count = (out_x as u8) + (out_y as u8) + (out_z as u8);
+
+        // With only 6 neighbours, we can only resolve cases where exactly ONE axis is out.
+        if out_count != 1 {
+            return Block::Empty;
+        }
+
+        // Resolve the single-axis neighbour
+        if x < 0 {
+            let nx = x + sx;
+            return self.neighbours.neg_x
+                .as_ref()
+                .map(|n| n.get(nx as usize, y as usize, z as usize))
+                .unwrap_or(Block::Empty);
+        }
+        if x >= sx {
+            let nx = x - sx;
+            return self.neighbours.pos_x
+                .as_ref()
+                .map(|n| n.get(nx as usize, y as usize, z as usize))
+                .unwrap_or(Block::Empty);
+        }
+        if y < 0 {
+            let ny = y + sy;
+            return self.neighbours.neg_y
+                .as_ref()
+                .map(|n| n.get(x as usize, ny as usize, z as usize))
+                .unwrap_or(Block::Empty);
+        }
+        if y >= sy {
+            let ny = y - sy;
+            return self.neighbours.pos_y
+                .as_ref()
+                .map(|n| n.get(x as usize, ny as usize, z as usize))
+                .unwrap_or(Block::Empty);
+        }
+        if z < 0 {
+            let nz = z + sz;
+            return self.neighbours.neg_z
+                .as_ref()
+                .map(|n| n.get(x as usize, y as usize, nz as usize))
+                .unwrap_or(Block::Empty);
+        }
+        // z >= sz
+        let nz = z - sz;
+        self.neighbours.pos_z
+            .as_ref()
+            .map(|n| n.get(x as usize, y as usize, nz as usize))
+            .unwrap_or(Block::Empty)
     }
 }
 

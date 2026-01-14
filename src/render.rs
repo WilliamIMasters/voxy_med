@@ -35,6 +35,10 @@ pub struct RenderState {
     pub camera_buffer: wgpu::Buffer,
     pub camera_bind_group: wgpu::BindGroup,
 
+    pub render_toggles: RenderTogglesUniform,
+    pub render_toggles_buffer: wgpu::Buffer,
+    pub render_toggles_bind_group: wgpu::BindGroup,
+
     // pub chunk_meshes: HashMap<(i32, i32, i32), ChunkMesh>,
     pub chunk_meshes: HashMap<(i32, i32, i32), MeshData>,
     pub column_buffers: HashMap<(i32, i32), ChunkColumnMeshBuffer>,
@@ -151,22 +155,6 @@ impl RenderState {
                 label: Some("diffuse_bind_group"),
             })
         );
-        // let verticies: &[Vertex] = &[];
-        // let vertex_buffer = device.create_buffer_init(
-        //     &(wgpu::util::BufferInitDescriptor {
-        //         label: Some("Vertex Buffer"),
-        //         contents: bytemuck::cast_slice(&verticies),
-        //         usage: wgpu::BufferUsages::VERTEX,
-        //     })
-        // // );
-        // let indicies: &[u32] = &[];
-        // let index_buffer = device.create_buffer_init(
-        //     &(wgpu::util::BufferInitDescriptor {
-        //         label: Some("Index Buffer"),
-        //         contents: bytemuck::cast_slice(&indicies),
-        //         usage: wgpu::BufferUsages::INDEX,
-        //     })
-        // );
 
         let mut camera_uniform = CameraUniform::new();
         camera_uniform.update_view_proj(&camera, &projection);
@@ -210,47 +198,57 @@ impl RenderState {
             })
         );
 
-        /*let instances = (0..NUM_INSTANCES_PER_ROW)
-            .flat_map(|z| {
-                (0..NUM_INSTANCES_PER_ROW).map(move |x| {
-                    let position =
-                        cgmath::Vector3 { x: x as f32, y: 0.0, z: z as f32 } -
-                        INSTANCE_DISPLACEMENT;
+        let render_toggles = RenderTogglesUniform::new();
 
-                    let rotation = if position.is_zero() {
-                        // this is needed so an object at (0, 0, 0) won't get scaled to zero
-                        // as Quaternions can affect scale if they're not created correctly
-                        cgmath::Quaternion::from_axis_angle(
-                            cgmath::Vector3::unit_z(),
-                            cgmath::Deg(0.0)
-                        )
-                    } else {
-                        cgmath::Quaternion::from_axis_angle(position.normalize(), cgmath::Deg(45.0))
-                    };
-
-                    Instance {
-                        position,
-                        rotation,
-                    }
-                })
-            })
-            .collect::<Vec<_>>();
-
-        let instance_data = instances.iter().map(Instance::to_raw).collect::<Vec<_>>();
-        let instance_buffer = device.create_buffer_init(
+        let render_toggles_buffer = device.create_buffer_init(
             &(wgpu::util::BufferInitDescriptor {
-                label: Some("Instance Buffer"),
-                contents: bytemuck::cast_slice(&instance_data),
-                usage: wgpu::BufferUsages::VERTEX,
+                label: Some("Render Toggles Buffer"),
+                contents: bytemuck::cast_slice(&[render_toggles]),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             })
-        );*/
+        );
+
+        let toggles_bind_group_layout = device.create_bind_group_layout(
+            &(wgpu::BindGroupLayoutDescriptor {
+                label: Some("toggles_bind_group_layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT, // AO used in fragment
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            })
+        );
+
+        let toggles_bind_group = device.create_bind_group(
+            &(wgpu::BindGroupDescriptor {
+                label: Some("toggles_bind_group"),
+                layout: &toggles_bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: render_toggles_buffer.as_entire_binding(),
+                    },
+                ],
+            })
+        );
 
         let depth_texture = texture::Texture::create_depth_texture(&device, &config, "depth_texture");
 
         let render_pipeline_layout = device.create_pipeline_layout(
             &(wgpu::PipelineLayoutDescriptor {
                 label: Some("Render Pipeline Layout"),
-                bind_group_layouts: &[&texture_bind_group_layout, &camera_bind_group_layout],
+                bind_group_layouts: &[
+                    &texture_bind_group_layout,
+                    &camera_bind_group_layout,
+                    &toggles_bind_group_layout,
+                ],
                 // bind_group_layouts: &[&screen_bind_group_layout],
                 push_constant_ranges: &[],
             })
@@ -388,6 +386,10 @@ impl RenderState {
             camera_buffer,
             camera_bind_group,
 
+            render_toggles,
+            render_toggles_buffer,
+            render_toggles_bind_group: toggles_bind_group,
+
             chunk_meshes,
             //world_mesh_buffers: None,
             column_buffers: [].into(),
@@ -475,9 +477,11 @@ impl RenderState {
         } else {
             render_pass.set_pipeline(&self.debug_pipeline);
         }
+        self.queue.write_buffer(&self.render_toggles_buffer, 0, bytemuck::cast_slice(&[self.render_toggles]));
 
         render_pass.set_bind_group(0, &self.diffuse_bind_group, &[]);
         render_pass.set_bind_group(1, &self.camera_bind_group, &[]);
+        render_pass.set_bind_group(2, &self.render_toggles_bind_group, &[]);
 
         let (cam_pos, flat_fwd) = match camera_render_data {
             Some(rd) => (rd.position, glam::Vec3::new(rd.forward.x, 0.0, rd.forward.z).normalize_or_zero()),
@@ -545,10 +549,12 @@ impl RenderState {
             ui_state.debug_options.update_data(DebugData::MeshedChunks, meshed_chunks.to_string());
         }
         let atlas_tex = self.gui.atlas_id;
-        // ---- Now borrow gui mutably and DO NOT touch `self` inside closure ----
+
+        let mut set_ao = |x| self.render_toggles.set_ao_enabled(x);
+
         self.gui.draw(&self.device, &self.queue, encoder, window, view, &screen_descriptor, |ctx| {
             if debug_enabled {
-                debug_gui(ctx, ui_state);
+                debug_gui(ctx, ui_state, &mut set_ao);
             }
             hotbar_ui(ctx, atlas_tex, ui_state);
         });
@@ -860,4 +866,21 @@ pub struct ChunkColumnMeshBuffer {
     pub transparent_vertex_count: u32,
 
     pub center: glam::Vec3,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct RenderTogglesUniform {
+    pub toggles: [f32; 4], // toggles[0] = ao_strength
+}
+
+impl RenderTogglesUniform {
+    pub fn new() -> Self {
+        Self { toggles: [1.0, 0.0, 0.0, 0.0] }
+    }
+
+    pub fn set_ao_enabled(&mut self, enabled: bool) {
+        println!("Setting ao enabled {}", enabled);
+        self.toggles[0] = if enabled { 1.0 } else { 0.0 };
+    }
 }

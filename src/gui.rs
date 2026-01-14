@@ -40,9 +40,17 @@ pub fn hotbar_ui(ctx: &Context, atlas_id: egui::TextureId, ui_state: &UiState) {
                                 if let Some(block) = debug_inv.blocks[i as usize] {
                                     //let color = block_debug_color(block);
                                     //ui.painter().circle_filled(rect.center(), 10.0, color);
-                                    let face_coords = block.get_block_data().unwrap().get_face_tex_coords(&crate::chunk::Axis::Y, &true);
-                                    let uv = [face_coords[0][0],face_coords[0][1], face_coords[3][0],face_coords[3][1]];
-                                    
+                                    let face_coords = block
+                                        .get_block_data()
+                                        .unwrap()
+                                        .get_face_tex_coords(&crate::chunk::Axis::Y, &true);
+                                    let uv = [
+                                        face_coords[0][0],
+                                        face_coords[0][1],
+                                        face_coords[3][0],
+                                        face_coords[3][1],
+                                    ];
+
                                     paint_sprite_in_rect(ui, rect, atlas_id, uv);
                                     //hotbar_slot_sprite(ui, atlas_id, uv);
                                 }
@@ -53,7 +61,7 @@ pub fn hotbar_ui(ctx: &Context, atlas_id: egui::TextureId, ui_state: &UiState) {
     }
 }
 
-pub fn debug_gui(ui: &Context, ui_state: &mut UiState) {
+pub fn debug_gui<F>(ui: &Context, ui_state: &mut UiState, set_ao_enabled: &mut F) where F: FnMut(bool) {
     egui::Window
         ::new("Debug Options")
         // .vscroll(true)
@@ -69,16 +77,12 @@ pub fn debug_gui(ui: &Context, ui_state: &mut UiState) {
                 ui.label(data);
             }
 
-            /*ui.label(format!("Fps: {:?}", debug_data.fps));
-            ui.label(format!("Player XYZ: {:?}", debug_data.player_pos));
-            ui.label(format!("Chunks loaded: {:?}", debug_data.chunks_loaded));
-            ui.label(format!("Chunks meshed: {:?}", debug_data.chunks_meshed));
-            ui.label(format!("Vertex count: {:?}", debug_data.vertex_count));*/
-
             ui.end_row();
 
-            if ui.add(egui::Button::new("Toggle Wireframes")).clicked() {
-                ui_state.debug_options.toggle_wire_frames();
+            ui.add(egui::Checkbox::new(&mut ui_state.debug_options.feature_toggles.show_wire_frames,"Toggle Wireframes"));
+            if ui.add(egui::Checkbox::new(&mut ui_state.debug_options.feature_toggles.use_ao,"use ao")).clicked() {
+                println!("toggle ao clicked!");
+                set_ao_enabled(ui_state.debug_options.feature_toggles.use_ao);
             }
 
             ui.end_row();
@@ -89,7 +93,7 @@ pub fn paint_sprite_in_rect(
     ui: &egui::Ui,
     rect: Rect,
     atlas_id: egui::TextureId,
-    uv: [f32; 4], // [u0, v0, u1, v1] in 0..1
+    uv: [f32; 4] // [u0, v0, u1, v1] in 0..1
 ) {
     let [u0, v0, u1, v1] = uv;
 

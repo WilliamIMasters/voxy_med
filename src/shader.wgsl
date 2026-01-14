@@ -9,6 +9,10 @@ struct CameraUniform {
 @group(1) @binding(0) // 1.
 var<uniform> camera: CameraUniform;
 
+@group(2) @binding(0)
+var<uniform> toggles: vec4<f32>; // toggles.x = ao_strength
+
+
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) color: vec3<f32>,
@@ -46,7 +50,7 @@ fn vs_main(
 
     out.color = model.color;
     out.tex_coords = model.tex_coords;
-    out.light = model.light;
+    out.light = model.light;//*toggles.ao_strength;
 
     //out.clip_position = camera.view_proj * model_matrix * vec4<f32>(model.position, 1.0);
     out.clip_position = camera.view_proj * vec4<f32>(model.position, 1.0);
@@ -70,7 +74,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     //return vec4<f32>(in.color*in.light, 1.0);
     let output = textureSample(t_diffuse, s_diffuse, in.tex_coords);//*in.light;
-    let lit_color = vec4<f32>(output.rgb * in.light, output.a);
+    let light = mix(1.0,in.light, toggles.x);
+    let lit_color = vec4<f32>(output.rgb * light, output.a);
     return lit_color;
 }
 
