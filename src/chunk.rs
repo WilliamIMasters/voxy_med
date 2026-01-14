@@ -40,7 +40,6 @@ impl Chunk {
     pub const Z: usize = Self::CHUNK_WIDTH;
 
     pub fn new(pos: (i32, i32, i32)) -> Self {
-        //Self { pos, blocks: Box::new([Block::default(); 16 * 16 * 16]), mesh: None }
         Self { pos, data: Arc::new(ChunkData::default()) }
     }
 
@@ -71,16 +70,6 @@ impl Chunk {
         return self.data.blocks[i];
     }
 
-    /*pub fn generate_data(&mut self) {
-        match (self.pos.0 + self.pos.1 + self.pos.2) % 3 {
-            0 => generate_pyramid(self),
-            1 => generate_pyramid2(self),
-            2 => generate_as_flat(self),
-            _ => generate_as_flat(self),
-        }
-        //generate_pyramid(self);
-    }*/
-
     pub fn clone_data(&self) -> ChunkData {
         ChunkData { blocks: self.data.blocks.clone() }
     }
@@ -95,36 +84,7 @@ impl Chunk {
 
 }
 
-impl Chunk {
-    
-
-    /*pub fn get_mesh(&mut self, neighbours: &NeighbourChunks) -> &QuadGroups {
-        if self.mesh.is_none() {
-            self.generate_mesh(neighbours);
-        }
-        match &self.mesh {
-            None => panic!("no mesh found after generating!"),
-            Some(mesh) => mesh,
-        }
-    }*/
-}
-
 fn get_neigboring_blocks(pos: (usize, usize, usize), chunk: &ChunkData, neighbours: &NeighbourChunks) -> [Block; 6] {
-    /*let x = pos.0;
-    let y = pos.1;
-    let z = pos.2;
-
-
-    let neighbors = [
-        chunk.get(x - 1, y, z),
-        chunk.get(x + 1, y, z),
-        chunk.get(x, y - 1, z),
-        chunk.get(x, y + 1, z),
-        chunk.get(x, y, z - 1),
-        chunk.get(x, y, z + 1),
-    ];
-
-    neighbors*/
 
     let x = pos.0;
     let y = pos.1;
@@ -239,7 +199,6 @@ pub fn simple_mesh(chunk_data: &ChunkData, neighbours: &NeighbourChunks) -> Quad
                 }
             }
         }
-        //}
     }
     buffer
 }
