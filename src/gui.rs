@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use egui::epaint::Shadow;
 use egui::{ Color32, Context, CursorIcon, Id, Rect, Sense, Stroke, Visuals, pos2 };
 use egui_wgpu::{ RendererOptions, ScreenDescriptor };
@@ -61,7 +63,11 @@ pub fn hotbar_ui(ctx: &Context, atlas_id: egui::TextureId, ui_state: &UiState) {
     }
 }
 
-pub fn debug_gui<F>(ui: &Context, ui_state: &mut UiState, set_ao_enabled: &mut F) where F: FnMut(bool) {
+pub fn debug_gui<F: FnMut(bool)>(
+    ui: &Context,
+    ui_state: &mut UiState,
+    set_ao_enabled: &mut F,
+) {
     egui::Window
         ::new("Debug Options")
         // .vscroll(true)
@@ -79,12 +85,16 @@ pub fn debug_gui<F>(ui: &Context, ui_state: &mut UiState, set_ao_enabled: &mut F
 
             ui.end_row();
 
-            ui.add(egui::Checkbox::new(&mut ui_state.debug_options.feature_toggles.show_wire_frames,"Toggle Wireframes"));
-            if ui.add(egui::Checkbox::new(&mut ui_state.debug_options.feature_toggles.use_ao,"use ao")).clicked() {
+            ui.add(
+                egui::Checkbox::new(&mut ui_state.debug_options.feature_toggles.show_wire_frames, "Toggle Wireframes")
+            );
+            if ui.add(egui::Checkbox::new(&mut ui_state.debug_options.feature_toggles.use_ao, "use ao")).clicked() {
                 println!("toggle ao clicked!");
                 set_ao_enabled(ui_state.debug_options.feature_toggles.use_ao);
             }
-
+            let render_radius = &mut ui_state.debug_options.render_radius;
+            ui.add(egui::Slider::new( render_radius, RangeInclusive::new(1, 64)));
+            println!("renderRadius: {}", render_radius);
             ui.end_row();
         });
 }

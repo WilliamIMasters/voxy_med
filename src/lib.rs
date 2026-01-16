@@ -1,5 +1,5 @@
 use crossbeam_channel::unbounded;
-use glam::{IVec2};
+use glam::{ IVec2 };
 use std::sync::Arc;
 use std::time::{ Duration, Instant };
 use winit::{
@@ -13,14 +13,14 @@ use winit::{
 use crate::camera::FpsCamera;
 use crate::chunk_manager::ColumnData;
 use crate::ecs::basic_components::{ PlayerTag };
-use crate::mesher::{ ColumnMeshJob, column_mesh_worker};
+use crate::mesher::{ ColumnMeshJob, column_mesh_worker };
 use crate::render::CameraRenderData;
 use crate::ui_state::UiState;
 use crate::world::DebugInv;
 use crate::{
     camera::Projection,
     debug_data::{ DebugData, ToDebugString },
-    engine::{ input:: InputHandler , update::Updateable },
+    engine::{ input::InputHandler, update::Updateable },
     render::RenderState,
     world::World,
 };
@@ -44,6 +44,7 @@ mod logger;
 mod raycast;
 mod ui_state;
 mod debug;
+mod custom_systems;
 
 pub struct State {
     render_state: RenderState,
@@ -145,7 +146,6 @@ impl State {
             }
         }
 
-        
         let mut processed = 0usize;
         let max_results_per_frame = 1;
         {
@@ -164,12 +164,9 @@ impl State {
         }
 
         let player = self.world.ecs.first_entity_with::<PlayerTag>();
-        {
-            //time_scope!("creating ui state");
-            if let Some(player_debug_inv) = self.world.ecs.get_component::<DebugInv>(player.unwrap()) {
-                self.ui_state.debug_inv = Some(player_debug_inv.clone());
-            }
-        }
+
+        self.update_ui_state(player);
+
         {
             //time_scope!("wgpu redner");
             self.window.request_redraw();
@@ -179,14 +176,24 @@ impl State {
             };
 
             let camera_render_data = match player_cam {
-                Some(pc) => Some(CameraRenderData {
-                position: pc.position,
-                forward: pc.forward(),
-            }),
+                Some(pc) =>
+                    Some(CameraRenderData {
+                        position: pc.position,
+                        forward: pc.forward(),
+                    }),
                 None => None,
             };
             self.render_state.render(&mut self.ui_state, &self.window, camera_render_data)
         }
+    }
+
+    fn update_ui_state(&mut self, player: Option<ecs::entity::Entity>) {
+        //time_scope!("creating ui state");
+        if let Some(player_debug_inv) = self.world.ecs.get_component::<DebugInv>(player.unwrap()) {
+            self.ui_state.debug_inv = Some(player_debug_inv.clone());
+        }
+
+
     }
 
     fn handle_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode, is_pressed: bool) {
@@ -228,7 +235,8 @@ impl State {
     }
 
     fn update(&mut self, dt: Duration) {
-        
+        self.world.set_render_radius(self.ui_state.debug_options.render_radius);
+
         self.world.update(dt);
 
         let player_cam = self.world.ecs

@@ -7,22 +7,12 @@ use strum_macros::EnumIter;
 pub struct DebugOptions {
     pub feature_toggles: FeatureToggles,
     debug_data: HashMap<DebugData, String>,
-}
-
-pub struct FeatureToggles {
-    pub show_wire_frames: bool,
-
-    pub use_ao: bool,
-}
-impl FeatureToggles {
-    pub fn new() -> Self {
-        FeatureToggles { show_wire_frames: false, use_ao: true }
-    }
+    pub render_radius: i32,
 }
 
 impl DebugOptions {
     pub fn default() -> Self {
-        Self { feature_toggles: FeatureToggles::new(), debug_data: HashMap::default() }
+        Self { feature_toggles: FeatureToggles::new(), debug_data: HashMap::default() , render_radius: 8}
     }
 
     pub fn show_wire_frames(&self) -> bool {
@@ -42,6 +32,18 @@ impl DebugOptions {
         })
     }
 }
+
+pub struct FeatureToggles {
+    pub show_wire_frames: bool,
+
+    pub use_ao: bool,
+}
+impl FeatureToggles {
+    pub fn new() -> Self {
+        FeatureToggles { show_wire_frames: false, use_ao: true }
+    }
+}
+
 #[derive(Hash, Eq, PartialEq, Debug, EnumIter)]
 pub enum DebugData {
     Fps,

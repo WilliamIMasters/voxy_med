@@ -552,6 +552,7 @@ impl RenderState {
 
         let mut set_ao = |x| self.render_toggles.set_ao_enabled(x);
 
+
         self.gui.draw(&self.device, &self.queue, encoder, window, view, &screen_descriptor, |ctx| {
             if debug_enabled {
                 debug_gui(ctx, ui_state, &mut set_ao);
