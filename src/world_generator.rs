@@ -55,9 +55,10 @@ impl WorldGenerator {
         let properties = WorldGenProperties::new(seed);
 
         let generator = CompositeGenerator::new(properties)
-        .add(TerrainGenerator::new())
-        .add(WaterGenerator::new())
-        .add(TopGrassGenerator::new());
+            .add(TerrainGenerator::new())
+            .add(WaterGenerator::new())
+            .add(TopGrassGenerator::new())
+            .add(TreeGenerator::new());
 
         Self {
             generator,
@@ -104,7 +105,6 @@ pub trait WorldGenStep {
 pub struct ColumnChunkData {
     chunks: HashMap<i32, ChunkData>,
 }
-
 impl ColumnChunkData {
     pub const MIN_Y: i32 = -8;
     pub const MAX_Y: i32 = 8;
@@ -147,19 +147,51 @@ impl ColumnChunkData {
     pub fn chunk(&self, chunk_y: i32) -> Option<&ChunkData> {
         self.chunks.get(&chunk_y)
     }
+
+    pub fn set_block_world(&mut self, world_x: i32, world_y: i32, world_z: i32, block: Block) {
+        // Convert world coords -> local coords within THIS column
+        let cs = Chunk::CHUNK_WIDTH as i32;
+
+        let col_x = world_x.div_euclid(cs);
+        let col_z = world_z.div_euclid(cs);
+
+        // This step is generating ONE column at a time, so we only allow writes
+        // if the target x/z is in the current column footprint.
+        // You'll pass the current column_pos into the step to check this.
+        // (We'll do that in the tree step.)
+
+        let chunk_y = world_y.div_euclid(cs);
+        let ly = world_y.rem_euclid(cs) as usize;
+
+        let lx = world_x.rem_euclid(cs) as usize;
+        let lz = world_z.rem_euclid(cs) as usize;
+
+        let Some(chunk) = self.chunks.get_mut(&chunk_y) else { return; };
+        let i = Chunk::linearize(lx, ly, lz);
+        chunk.blocks[i] = block;
+    }
+
+    pub fn get_block_world(&self, world_x: i32, world_y: i32, world_z: i32) -> Option<Block> {
+        let cs = Chunk::CHUNK_WIDTH as i32;
+        let chunk_y = world_y.div_euclid(cs);
+        let ly = world_y.rem_euclid(cs) as usize;
+        let lx = world_x.rem_euclid(cs) as usize;
+        let lz = world_z.rem_euclid(cs) as usize;
+
+        let chunk = self.chunks.get(&chunk_y)?;
+        let i = Chunk::linearize(lx, ly, lz);
+        Some(chunk.blocks[i])
+    }
 }
 
 pub struct TerrainGenerator;
 impl TerrainGenerator {
-    pub fn new() -> Self { Self }
+    pub fn new() -> Self {
+        Self
+    }
 }
 impl WorldGenStep for TerrainGenerator {
-    fn apply(
-        &self,
-        column: &mut ColumnChunkData,
-        column_pos: IVec2,
-        props: &mut WorldGenProperties,
-    ) {
+    fn apply(&self, column: &mut ColumnChunkData, column_pos: IVec2, props: &mut WorldGenProperties) {
         let cs = Chunk::CHUNK_WIDTH;
         let heightmap = props.get_heightmap(column_pos);
 
@@ -171,7 +203,7 @@ impl WorldGenStep for TerrainGenerator {
                     let chunk = column.chunks.get_mut(&chunk_y).unwrap();
 
                     for ly in 0..cs {
-                        let wy = chunk_y * cs as i32 + ly as i32;
+                        let wy = chunk_y * (cs as i32) + (ly as i32);
                         let i = Chunk::linearize(x, ly, z);
 
                         if wy == height {
@@ -190,15 +222,12 @@ impl WorldGenStep for TerrainGenerator {
 
 pub struct WaterGenerator;
 impl WaterGenerator {
-    pub fn new() -> Self { Self }
+    pub fn new() -> Self {
+        Self
+    }
 }
 impl WorldGenStep for WaterGenerator {
-    fn apply(
-        &self,
-        column: &mut ColumnChunkData,
-        _column_pos: IVec2,
-        props: &mut WorldGenProperties,
-    ) {
+    fn apply(&self, column: &mut ColumnChunkData, _column_pos: IVec2, props: &mut WorldGenProperties) {
         let cs = Chunk::CHUNK_WIDTH;
 
         for chunk_y in ColumnChunkData::MIN_Y..=ColumnChunkData::MAX_Y {
@@ -207,7 +236,7 @@ impl WorldGenStep for WaterGenerator {
             for x in 0..cs {
                 for z in 0..cs {
                     for ly in 0..cs {
-                        let wy = chunk_y * cs as i32 + ly as i32;
+                        let wy = chunk_y * (cs as i32) + (ly as i32);
                         let i = Chunk::linearize(x, ly, z);
 
                         if wy <= props.sea_level && chunk.blocks[i] == Block::Empty {
@@ -222,15 +251,12 @@ impl WorldGenStep for WaterGenerator {
 
 pub struct TopGrassGenerator;
 impl TopGrassGenerator {
-    pub fn new() -> Self { Self }
+    pub fn new() -> Self {
+        Self
+    }
 }
 impl WorldGenStep for TopGrassGenerator {
-    fn apply(
-        &self,
-        column: &mut ColumnChunkData,
-        column_pos: IVec2,
-        props: &mut WorldGenProperties,
-    ) {
+    fn apply(&self, column: &mut ColumnChunkData, column_pos: IVec2, props: &mut WorldGenProperties) {
         let cs = Chunk::CHUNK_WIDTH as i32;
         let sea_level = props.sea_level;
         let heightmap = props.get_heightmap(column_pos);
@@ -260,3 +286,116 @@ impl WorldGenStep for TopGrassGenerator {
     }
 }
 
+pub struct TreeGenerator {
+    pub density_per_256: u32, // e.g. 6 => ~6/256 chance per (x,z)
+    pub max_leaf_radius: i32, // e.g. 4
+}
+impl TreeGenerator {
+    pub fn new() -> Self {
+        Self { density_per_256: 6, max_leaf_radius: 4 }
+    }
+}
+
+impl WorldGenStep for TreeGenerator {
+    fn apply(&self, column: &mut ColumnChunkData, column_pos: IVec2, props: &mut WorldGenProperties) {
+        let cs = Chunk::CHUNK_WIDTH as i32;
+
+        let base_x = column_pos.x * cs;
+        let base_z = column_pos.y * cs;
+
+        let pad = self.max_leaf_radius;
+
+        for dx in -pad..(cs + pad) {
+            for dz in -pad..(cs + pad) {
+                let wx = base_x + dx;
+                let wz = base_z + dz;
+
+                // deterministic "rng"
+                let h = hash2(props.seed, wx, wz);
+
+                // spawn chance
+                if (h & 0xFF) >= self.density_per_256 {
+                    continue;
+                }
+
+                // pick height/radius
+                let trunk_h = 4 + ((h >> 8) % 4) as i32;      // 4..7
+                let leaf_r  = 2 + ((h >> 16) % 3) as i32;     // 2..4
+
+                // find ground height using the correct column heightmap
+                let root_col = IVec2::new(wx.div_euclid(cs), wz.div_euclid(cs));
+                let hm = props.get_heightmap(root_col);
+                let lx = wx.rem_euclid(cs) as usize;
+                let lz = wz.rem_euclid(cs) as usize;
+                let ground_y = hm[lx * (cs as usize) + lz];
+
+                // don't plant underwater
+                if ground_y < props.sea_level {
+                    continue;
+                }
+
+                // only plant on grass (optional)
+                // NOTE: this only works if TopGrassGenerator already ran before TreeGenerator.
+                if let Some(b) = column.get_block_world(wx, ground_y, wz) {
+                    if b != Block::grass() {
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
+
+                // trunk
+                for dy in 1..=trunk_h {
+                    let wy = ground_y + dy;
+                    try_set_in_this_column(column, column_pos, wx, wy, wz, Block::birch_log());
+                }
+
+                // leaves blob around the top
+                let top_y = ground_y + trunk_h;
+                for ox in -leaf_r..=leaf_r {
+                    for oy in -leaf_r..=leaf_r {
+                        for oz in -leaf_r..=leaf_r {
+                            // cheap sphere-ish
+                            if ox*ox + oy*oy + oz*oz > leaf_r*leaf_r {
+                                continue;
+                            }
+                            let x2 = wx + ox;
+                            let y2 = top_y + oy;
+                            let z2 = wz + oz;
+
+                            // don't overwrite solid trunk
+                            // and don't overwrite non-empty blocks (optional)
+                            // check current
+                            if let Some(existing) = column.get_block_world(x2, y2, z2) {
+                                if existing != Block::Empty && existing != Block::water() {
+                                    continue;
+                                }
+                            }
+
+                            try_set_in_this_column(column, column_pos, x2, y2, z2, Block::birch_leaves());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Only write if x/z is inside the column we are generating
+fn try_set_in_this_column(column: &mut ColumnChunkData, column_pos: IVec2, wx: i32, wy: i32, wz: i32, block: Block) {
+    let cs = Chunk::CHUNK_WIDTH as i32;
+    let cx = wx.div_euclid(cs);
+    let cz = wz.div_euclid(cs);
+    if cx == column_pos.x && cz == column_pos.y {
+        column.set_block_world(wx, wy, wz, block);
+    }
+}
+
+// deterministic hash
+fn hash2(seed: u32, x: i32, z: i32) -> u32 {
+    let mut h = seed ^ (x as u32).wrapping_mul(374761393) ^ (z as u32).wrapping_mul(668265263);
+    h ^= h >> 13;
+    h = h.wrapping_mul(1274126177);
+    h ^= h >> 16;
+    h
+}
