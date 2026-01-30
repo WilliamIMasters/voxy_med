@@ -490,7 +490,20 @@ impl RenderState {
             }
         };
 
-        for (_pos, column_buffer) in &self.column_buffers {
+        let mut visible: Vec<(&ChunkColumnMeshBuffer, f32)> = Vec::new();
+
+        for (_pos, col) in self.column_buffers.iter() {
+            if !is_visible_column_flat(cam_pos, glam::Vec3::new(flat_fwd.x, 0.0, flat_fwd.z).normalize_or_zero(), col.center) {
+                continue;
+            }
+
+            // Sort key for transparency:
+            // distance along camera forward (higher = further in front)
+            let depth = (col.center - cam_pos).dot(flat_fwd);
+            visible.push((col, depth));
+        }
+
+        for (column_buffer, _depth) in &visible {
             if !is_visible_column_flat(cam_pos, flat_fwd, column_buffer.center) {
                 continue;
             }
@@ -502,13 +515,17 @@ impl RenderState {
             }
         }
 
+        if ui_state.debug_options.feature_toggles.render_transparent_blocks == false {
+            return;
+        }
+
         if !ui_state.debug_options.show_wire_frames() {
             render_pass.set_pipeline(&self.transparent_render_pipeline);
         } else {
             render_pass.set_pipeline(&self.debug_pipeline);
         }
-
-        for (_pos, column_buffer) in &self.column_buffers {
+        visible.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (column_buffer, _depth) in &visible {
             if !is_visible_column_flat(cam_pos, flat_fwd, column_buffer.center) {
                 continue;
             }
@@ -551,7 +568,6 @@ impl RenderState {
         let atlas_tex = self.gui.atlas_id;
 
         let mut set_ao = |x| self.render_toggles.set_ao_enabled(x);
-
 
         self.gui.draw(&self.device, &self.queue, encoder, window, view, &screen_descriptor, |ctx| {
             if debug_enabled {

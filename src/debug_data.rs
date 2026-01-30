@@ -37,10 +37,12 @@ pub struct FeatureToggles {
     pub show_wire_frames: bool,
 
     pub use_ao: bool,
+
+    pub render_transparent_blocks: bool
 }
 impl FeatureToggles {
     pub fn new() -> Self {
-        FeatureToggles { show_wire_frames: false, use_ao: true }
+        FeatureToggles { show_wire_frames: false, use_ao: true, render_transparent_blocks: true  }
     }
 }
 

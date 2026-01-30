@@ -92,9 +92,13 @@ pub fn debug_gui<F: FnMut(bool)>(
                 println!("toggle ao clicked!");
                 set_ao_enabled(ui_state.debug_options.feature_toggles.use_ao);
             }
+            if ui.add(egui::Checkbox::new(&mut ui_state.debug_options.feature_toggles.render_transparent_blocks, "Render Transparent Blocks")).clicked() {
+                println!("toggle transparent blocks clicked! {:?}", ui_state.debug_options.feature_toggles.render_transparent_blocks);
+                //set_ao_enabled(ui_state.debug_options.feature_toggles.use_ao);
+            }
             let render_radius = &mut ui_state.debug_options.render_radius;
             ui.add(egui::Slider::new( render_radius, RangeInclusive::new(1, 64)));
-            println!("renderRadius: {}", render_radius);
+            //println!("renderRadius: {}", render_radius);
             ui.end_row();
         });
 }
