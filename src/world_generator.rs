@@ -109,7 +109,7 @@ impl ColumnChunkData {
     pub const MIN_Y: i32 = -8;
     pub const MAX_Y: i32 = 8;
 
-    fn new() -> Self {
+    pub fn new() -> Self {
         let mut chunks = HashMap::new();
 
         for y in Self::MIN_Y..=Self::MAX_Y {

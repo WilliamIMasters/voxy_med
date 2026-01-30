@@ -2,16 +2,10 @@ use std::time::Instant;
 
 use criterion::{ Criterion, criterion_group, criterion_main };
 
-use glam::IVec3;
+use glam::{IVec2, IVec3};
 use voxy_med::{
     chunk::ChunkData,
-    world_generator::{
-        TerrainGenerator,
-        TopGrassGenerator,
-        WaterGenerator,
-        WorldGenProperties,
-        WorldGenStep,
-    },
+    world_generator::{ ColumnChunkData, TerrainGenerator, TopGrassGenerator, WaterGenerator, WorldGenProperties, WorldGenStep },
 };
 
 #[derive(Default, Debug)]
@@ -20,7 +14,7 @@ struct WorldGenStats {
     water_times: Vec<u128>,
     grass_times: Vec<u128>,
     chunk_total_times: Vec<u128>,
-    seed_total_times: Vec<u128>
+    seed_total_times: Vec<u128>,
 }
 
 impl WorldGenStats {
@@ -45,17 +39,15 @@ impl WorldGenStats {
     }
 }
 
-fn get_test_chunk_positions(width: i32) -> Vec<IVec3> {
+fn get_test_chunk_positions(width: i32) -> Vec<IVec2> {
     let initial_gen_size = width;
     let half_gen_size = initial_gen_size / 2;
 
     let mut positions = Vec::new();
 
     for x in -half_gen_size..half_gen_size {
-        for y in -half_gen_size..half_gen_size {
-            for z in -half_gen_size..half_gen_size {
-                positions.push(IVec3::new(x, y, z));
-            }
+        for z in -half_gen_size..half_gen_size {
+            positions.push(IVec2::new(x, z));
         }
     }
 
@@ -81,7 +73,7 @@ fn benchmark_world_gen(c: &mut Criterion) {
 
                     //let mut chunk = Chunk::new((chunk_pos.x, chunk_pos.y, chunk_pos.z));
 
-                    let mut chunk_data = ChunkData::default();
+                    let mut chunk_data = ColumnChunkData::new();
 
                     let start_total = Instant::now();
 
@@ -108,7 +100,7 @@ fn benchmark_world_gen(c: &mut Criterion) {
                     let total_time = start_total.elapsed().as_nanos();
                     stats.chunk_total_times.push(total_time);
                 }
-            
+
                 let seed_time = seed_timer.elapsed().as_nanos();
                 stats.seed_total_times.push(seed_time);
             }

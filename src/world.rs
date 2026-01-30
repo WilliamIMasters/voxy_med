@@ -110,11 +110,13 @@ impl Updateable for World {
     fn update(&mut self, dt: std::time::Duration) {
         // self.player.update(dt);
 
-        hot_bar_input_system(&mut self.ecs, dt.as_secs_f32());
-        fps_controller_system(&mut self.ecs, dt.as_secs_f32());
+        let dt_secs = dt.as_secs_f32();
+
+        hot_bar_input_system(&mut self.ecs, dt_secs);
+        fps_controller_system(&mut self.ecs, dt_secs);
         let load_radius = self.world_settings.render_radius;//self.world_settings.player_chunk_load_radius;
-        load_chunks_around_player_system(&mut self.ecs, dt.as_secs_f32(), &mut self.chunk_manager, load_radius);
-        fps_interaction_system(&mut self.ecs, dt.as_secs_f32(), &mut self.chunk_manager);
+        load_chunks_around_player_system(&mut self.ecs, dt_secs, &mut self.chunk_manager, load_radius);
+        fps_interaction_system(&mut self.ecs, dt_secs, &mut self.chunk_manager);
 
         self.ecs.resources.get_mut::<InputState>().unwrap().after_update();
     }
