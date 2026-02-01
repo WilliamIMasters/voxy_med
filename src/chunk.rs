@@ -501,6 +501,7 @@ impl<'a> Face<'a> {
         match self.block() {
             Block::Empty => true,
             Block::Opaque(_) => false,
+            Block::Cutout(_) => false,
             Block::Transparent(_) => true,
         }
     }
@@ -509,6 +510,7 @@ impl<'a> Face<'a> {
         match self.block() {
             Block::Empty => todo!(),
             Block::Opaque(id) => &BLOCK_REGISTRY[id as usize],
+            Block::Cutout(id) => &BLOCK_REGISTRY[id as usize],
             Block::Transparent(id) => &BLOCK_REGISTRY[id as usize],
         }
     }

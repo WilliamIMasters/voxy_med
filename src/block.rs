@@ -1,4 +1,3 @@
-
 use crate::chunk::Axis;
 
 #[derive(Copy, Clone, Default, PartialEq, Eq, Debug)]
@@ -6,6 +5,7 @@ pub enum Block {
     #[default]
     Empty,
     Opaque(u16),
+    Cutout(u16),
     Transparent(u16),
 }
 
@@ -14,6 +14,7 @@ impl Block {
         match self {
             Self::Empty => &BlockVisability::Empty,
             Self::Opaque(_) => &BlockVisability::Opaque,
+            Self::Cutout(_) => &BlockVisability::Transparent,
             Self::Transparent(_) => &BlockVisability::Transparent,
         }
     }
@@ -34,6 +35,7 @@ impl Block {
         match self {
             Block::Empty => None,
             Block::Opaque(i) => Some(&BLOCK_REGISTRY[*i as usize]),
+            Block::Cutout(i) => Some(&BLOCK_REGISTRY[*i as usize]),
             Block::Transparent(i) => Some(&BLOCK_REGISTRY[*i as usize]),
         }
     }
@@ -55,14 +57,18 @@ impl Block {
     }
 }
 
-// transparent Blocks
+// Cutout Blocks
 impl Block {
     pub fn birch_leaves() -> Self {
-        Self::Transparent(4)
+        Self::Cutout(4)
     }
     pub fn lead_glass() -> Self {
-        Self::Transparent(5)
+        Self::Cutout(5)
     }
+}
+
+// transparent Blocks
+impl Block {
     pub fn water() -> Self {
         Self::Transparent(6)
     }
@@ -77,33 +83,36 @@ pub enum BlockVisability {
 pub struct BlockData {
     pub(crate) name: &'static str,
     pub(crate) base_colour: [f32; 3],
-    pub(crate) sprite_index: [usize;3],
+    pub(crate) sprite_index: [usize; 3],
 }
 
 impl BlockData {
-    pub fn get_sprite_tex_coords(&self) -> [[[f32;2];4];3] {
-
-        let tile_offset =1.0/4.0;//(16.0*4.0);
+    pub fn get_sprite_tex_coords(&self) -> [[[f32; 2]; 4]; 3] {
+        let tile_offset = 1.0 / 4.0; //(16.0*4.0);
 
         self.sprite_index.map(|index| {
-            let x = (index%4) as f32;
-            let y = (index/4) as f32;
+            let x = (index % 4) as f32;
+            let y = (index / 4) as f32;
 
-            [[x*tile_offset,(y+1.0)*tile_offset], [(x+1.0)*tile_offset,(y+1.0)*tile_offset],[x*tile_offset,y*tile_offset],[(x+1.0)*tile_offset, y*tile_offset]  ].into()
+            [
+                [x * tile_offset, (y + 1.0) * tile_offset],
+                [(x + 1.0) * tile_offset, (y + 1.0) * tile_offset],
+                [x * tile_offset, y * tile_offset],
+                [(x + 1.0) * tile_offset, y * tile_offset],
+            ].into()
         })
     }
 
     pub fn get_block_name(block: Block) -> &'static str {
         match block {
             Block::Opaque(i) => BLOCK_REGISTRY[i as usize].name,
+            Block::Cutout(i) => BLOCK_REGISTRY[i as usize].name,
             Block::Transparent(i) => BLOCK_REGISTRY[i as usize].name,
             Block::Empty => "",
         }
     }
 
-    pub fn get_face_tex_coords(&self, axis: &Axis, is_pos: &bool) -> [[f32;2];4]{
-
-        
+    pub fn get_face_tex_coords(&self, axis: &Axis, is_pos: &bool) -> [[f32; 2]; 4] {
         let block_coords = self.get_sprite_tex_coords();
         //return block_coords[0];
         match (axis, is_pos) {
@@ -116,22 +125,22 @@ impl BlockData {
         }
     }
 
-    pub fn get_block_base_colour(block: Block) -> [f32;3] {
+    pub fn get_block_base_colour(block: Block) -> [f32; 3] {
         match block {
             Block::Opaque(i) => BLOCK_REGISTRY[i as usize].base_colour,
+            Block::Cutout(i) => BLOCK_REGISTRY[i as usize].base_colour,
             Block::Transparent(i) => BLOCK_REGISTRY[i as usize].base_colour,
-            Block::Empty => [0.0,0.0,0.0],
+            Block::Empty => [0.0, 0.0, 0.0],
         }
     }
-
 }
 
 pub static BLOCK_REGISTRY: &[BlockData] = &[
-    BlockData { name: "Grass", base_colour: [0.54, 0.69, 0.38],sprite_index: [0,1,2] },
-    BlockData { name: "Dirt", base_colour: [0.65, 0.48, 0.36],sprite_index: [1,1,1]  },
-    BlockData { name: "Stone", base_colour: [0.72, 0.71, 0.73],sprite_index: [3,3,3]  },
-    BlockData { name: "Birch Log", base_colour: [0.95, 0.94, 0.90],sprite_index: [5,5,4]  },
-    BlockData { name: "Birch Leaves", base_colour: [0.54, 0.69, 0.38],sprite_index: [6,6,6]  },
-    BlockData { name: "Lead Glass", base_colour: [1.0, 1.0, 1.0],sprite_index: [7,7,7]  },
-    BlockData { name: "Water", base_colour: [0.0, 0.0, 1.0],sprite_index: [8,8,8]  },
+    BlockData { name: "Grass", base_colour: [0.54, 0.69, 0.38], sprite_index: [0, 1, 2] },
+    BlockData { name: "Dirt", base_colour: [0.65, 0.48, 0.36], sprite_index: [1, 1, 1] },
+    BlockData { name: "Stone", base_colour: [0.72, 0.71, 0.73], sprite_index: [3, 3, 3] },
+    BlockData { name: "Birch Log", base_colour: [0.95, 0.94, 0.9], sprite_index: [5, 5, 4] },
+    BlockData { name: "Birch Leaves", base_colour: [0.54, 0.69, 0.38], sprite_index: [6, 6, 6] },
+    BlockData { name: "Lead Glass", base_colour: [1.0, 1.0, 1.0], sprite_index: [7, 7, 7] },
+    BlockData { name: "Water", base_colour: [0.0, 0.0, 1.0], sprite_index: [8, 8, 8] },
 ];

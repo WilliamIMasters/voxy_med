@@ -493,7 +493,13 @@ impl RenderState {
         let mut visible: Vec<(&ChunkColumnMeshBuffer, f32)> = Vec::new();
 
         for (_pos, col) in self.column_buffers.iter() {
-            if !is_visible_column_flat(cam_pos, glam::Vec3::new(flat_fwd.x, 0.0, flat_fwd.z).normalize_or_zero(), col.center) {
+            if
+                !is_visible_column_flat(
+                    cam_pos,
+                    glam::Vec3::new(flat_fwd.x, 0.0, flat_fwd.z).normalize_or_zero(),
+                    col.center
+                )
+            {
                 continue;
             }
 
@@ -503,16 +509,18 @@ impl RenderState {
             visible.push((col, depth));
         }
 
+        visible.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
         for (column_buffer, _depth) in &visible {
-            if !is_visible_column_flat(cam_pos, flat_fwd, column_buffer.center) {
+            if
+                !is_visible_column_flat(cam_pos, flat_fwd, column_buffer.center) ||
+                column_buffer.opaque_index_count == 0
+            {
                 continue;
             }
-
-            if column_buffer.opaque_index_count > 0 {
-                render_pass.set_vertex_buffer(0, column_buffer.opaque_vertex_buffer.slice(..));
-                render_pass.set_index_buffer(column_buffer.opaque_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.draw_indexed(0..column_buffer.opaque_index_count, 0, 0..1);
-            }
+            render_pass.set_vertex_buffer(0, column_buffer.opaque_vertex_buffer.slice(..));
+            render_pass.set_index_buffer(column_buffer.opaque_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            render_pass.draw_indexed(0..column_buffer.opaque_index_count, 0, 0..1);
         }
 
         if ui_state.debug_options.feature_toggles.render_transparent_blocks == false {
@@ -524,7 +532,6 @@ impl RenderState {
         } else {
             render_pass.set_pipeline(&self.debug_pipeline);
         }
-        visible.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         for (column_buffer, _depth) in &visible {
             if !is_visible_column_flat(cam_pos, flat_fwd, column_buffer.center) {
                 continue;

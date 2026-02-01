@@ -74,6 +74,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     //return vec4<f32>(in.color*in.light, 1.0);
     let output = textureSample(t_diffuse, s_diffuse, in.tex_coords);//*in.light;
+    if(output.a < 0.5) {
+        discard;
+    }
     let light = mix(1.0,in.light, toggles.x);
     let lit_color = vec4<f32>(output.rgb * light, output.a);
     return lit_color;
